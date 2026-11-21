@@ -843,14 +843,12 @@ select.input option { background: var(--surface-2); color: var(--text); }
    บนจอตรงกับไฟล์ PDF ที่ได้ หน้าจอที่แคบกว่านั้นจึงต้องย่อดูทั้งแผ่น
    ใช้ transform: scale แทนการบีบ layout เพราะการบีบจะทำให้สัดส่วนบนจอ
    ไม่ตรงกับไฟล์ที่ส่งออก แล้วผู้ใช้จะจัดหน้าโดยดูจากจอไม่ได้ */
-#report-canvas { overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; }
-#report-canvas > #report-sheet { transform-origin: top center; }
-@media (max-width: 1220px) {
-  #report-canvas { overflow-x: hidden; }
-  #report-sheet { transform: scale(var(--rp-scale, 1)); }
-  /* ชดเชยพื้นที่ว่างด้านล่างที่เกิดจากการย่อ ไม่งั้นจะเหลือช่องโหว่ใต้แผ่น */
-  #report-canvas { margin-bottom: calc((var(--rp-scale, 1) - 1) * var(--rp-h, 0px)); }
-}
+/* ย่อเมื่อ "พื้นที่จริง" แคบกว่าแผ่น ไม่ผูกกับความกว้างจอ — แผงกระจกมีขอบในของตัวเอง
+   จอ 1440px จึงเหลือที่ให้แผ่นไม่ถึง 1123px ได้ (fitReportSheet คิด --rp-scale ให้; กว้างพอ = 1) */
+#report-canvas { overflow: hidden; padding-bottom: 6px; }
+#report-canvas > #report-sheet { transform-origin: top left; transform: scale(var(--rp-scale, 1)); }
+/* ชดเชยพื้นที่ว่างด้านล่างที่เกิดจากการย่อ ไม่งั้นจะเหลือช่องโหว่ใต้แผ่น */
+#report-canvas { margin-bottom: calc((var(--rp-scale, 1) - 1) * var(--rp-h, 0px)); }
 .rp-page { break-inside: avoid; }
 /* ตารางในแผ่นรายงานใช้ระยะแคบกว่าตารางบนแดชบอร์ด
    บนจอเว้นระยะเยอะเพื่อให้กดง่ายและอ่านสบาย แต่บนกระดาษ A4 ทุกมิลลิเมตรมีค่า
@@ -1107,6 +1105,490 @@ pre.code {
   .main { padding: 0; }
   .card { break-inside: avoid; }
 }
+
+/* =====================================================================
+   ธีม "Glass Ocean" — แผงกระจกฝ้าลอยบนพื้นมหาสมุทร
+   ---------------------------------------------------------------------
+   อ้างอิงจากวิดีโอที่ผู้ใช้แนบมา: พื้นหลังไล่สีฟ้าอมเขียวถึงกรมท่า, เมนูซ้ายเป็นแผงกระจกเข้ม
+   ลอยอยู่, แถบบนเป็นแคปซูลกระจก, เนื้อหาอยู่บนแผงกระจกฝ้าขนาดใหญ่ 1 แผ่น,
+   การ์ดเป็นกระจกขาวกว่าอีกชั้น, หัวข้อตัวหนาสีเข้ม, ปุ่มหลักเป็นแคปซูลสีดำ
+
+   เขียนเป็น "ชั้นทับ" ไว้ท้ายสไตล์ทั้งหมด ไม่แก้ของเดิม — ถ้าจะถอยกลับก็ลบบล็อกนี้ได้ทั้งก้อน
+   สีโปร่งแสงเป็น rgba ตรง ๆ ทั้งหมด (ไม่ใช้ color-mix) ด้วยเหตุผลเดิมเรื่อง html2canvas
+
+   ความคมชัดตัวอักษร: แผงกระจกในโหมดสว่างทึบ 86% และปรับ --text-dim / --text-faint
+   ภายในแผงให้เข้มขึ้น เพราะพื้นที่เห็นจริงคือ "ขาวผสมฟ้ามหาสมุทร" ไม่ใช่ขาวล้วน
+   (วัดแล้วผ่าน WCAG AA ทุกจุด — ดู test/contrast.js)
+   ===================================================================== */
+
+/* ---------- พื้นหลังมหาสมุทร (ใช้ทั้งสองโหมด) ---------- */
+:root {
+  --ocean-0: #041722;  --ocean-1: #0A3349;  --ocean-2: #135B7A;  --ocean-3: #2A8FB4;
+  --glass-edge: rgba(255,255,255,.16);
+  --glass-hi:   rgba(255,255,255,.22);
+  /* สีหลักเปลี่ยนเป็นฟ้าท้องฟ้าแบบในวิดีโอ */
+  --accent: #38BDF8;  --accent-line: rgba(56,189,248,.40); --accent-a14: rgba(56,189,248,.16);
+  --sky-hl: #38BDF8;  --sky-hl-2: #0EA5E9;
+}
+[data-theme="light"] {
+  --ocean-0: #062638;  --ocean-1: #0E4A66;  --ocean-2: #1D7698;  --ocean-3: #49AFD3;
+  --accent: #0284C7;  --accent-line: rgba(2,132,199,.32); --accent-a14: rgba(2,132,199,.12);
+  --sky-hl: #0EA5E9;  --sky-hl-2: #0284C7;
+}
+body {
+  /* backgroundColor ต้องเป็นสีทึบที่ใกล้เคียงค่าเฉลี่ยของพื้น เพราะเป็นฐานของการคำนวณคอนทราสต์
+     (ภาพไล่สีด้านบนเป็นแค่ background-image) */
+  background-color: var(--ocean-1);
+  background-image:
+    radial-gradient(1100px 720px at 72% 8%,  var(--ocean-3) 0%, transparent 62%),
+    radial-gradient(900px 700px  at 8% 100%, var(--ocean-2) 0%, transparent 60%),
+    linear-gradient(155deg, var(--ocean-0) 0%, var(--ocean-1) 46%, var(--ocean-0) 100%);
+  background-attachment: fixed;
+}
+/* ลูกแสงที่ลอยอยู่ด้านหลัง เปลี่ยนเป็นโทนฟ้าน้ำทะเล และใช้ screen ทั้งสองโหมด
+   (พื้นเป็นสีเข้มเสมอแล้ว จึงไม่ต้องใช้ multiply แบบโหมดสว่างเดิม) */
+/* ลูกแสงและฉากหลังเคลื่อนไหวทั้งหมด: ดูบล็อก "ฉากหลังมหาสมุทรมีชีวิต" ท้ายไฟล์ */
+
+/* ---------- ส่วนที่อยู่บนพื้นมหาสมุทรโดยตรง: ใช้ตัวอักษรสว่างเสมอทั้งสองโหมด ---------- */
+.topbar, .rail {
+  --text: #EEF8FC; --text-dim: rgba(226,242,250,.80); --text-faint: rgba(214,236,247,.72);
+  --surface: rgba(255,255,255,.10); --surface-2: rgba(255,255,255,.14); --surface-3: rgba(255,255,255,.18);
+  --line: rgba(255,255,255,.18); --line-soft: rgba(255,255,255,.12);
+  color: var(--text);
+}
+
+/* ---------- แถบบน: แคปซูลกระจกลอย ---------- */
+.topbar {
+  margin: calc(12px + var(--sat)) max(14px, var(--sar)) 0 max(14px, var(--sal));
+  height: var(--topbar-h); padding: 0 12px 0 10px;
+  top: calc(10px + var(--sat));
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.05)), rgba(6,30,44,.42);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-hi), 0 18px 40px -24px rgba(0,0,0,.55);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+.topbar .icon-btn { border-radius: 99px; background: rgba(255,255,255,.10); border: 1px solid var(--line); color: var(--text); }
+.topbar .icon-btn:hover { background: rgba(255,255,255,.18); }
+.brand-mark { background: linear-gradient(140deg, var(--sky-hl), #2DD4BF) !important; box-shadow: 0 6px 18px -6px rgba(56,189,248,.7); }
+.period-pick, .period-pick.is-a, .period-pick.is-b {
+  border-radius: 99px; background: rgba(255,255,255,.10); border: 1px solid var(--line);
+}
+.period-pick.is-a { border-color: rgba(125,211,252,.55); }
+.period-pick.is-b { border-color: rgba(196,181,253,.50); }
+.period-pick.is-a .pp-tag { color: #7DD3FC; }
+.period-pick.is-b .pp-tag { color: #C4B5FD; }
+/* ตัวเลือกในดรอปดาวน์เป็นหน้าต่างของระบบ ต้องมีพื้นทึบ — พื้นโปร่งจะอ่านไม่ออก */
+.topbar select option { background: #0D2F43; color: #EEF8FC; }
+.vs-chip { color: var(--text-dim); }
+/* ตัวอักษรของป้ายสถานะเป็นสีสว่างเสมอ สีสถานะ (เขียว/เหลือง/แดง) อยู่ที่จุดเท่านั้น
+   เดิมตัวอักษรเป็นสีเขียวบนพื้นเขียวจาง อ่านไม่ออกบนแถบกระจก */
+.topbar .conn-pill, .topbar .conn-pill[data-state] {
+  border-radius: 99px; background: rgba(255,255,255,.10); border-color: var(--line); color: var(--text) !important;
+}
+
+/* ---------- เมนูซ้าย: แผงกระจกเข้มลอย ---------- */
+.shell { gap: 16px; padding: 14px max(14px, var(--sar)) 0 max(14px, var(--sal)); }
+.rail {
+  top: calc(var(--topbar-h) + 24px + var(--sat));
+  height: calc(100dvh - var(--topbar-h) - 38px - var(--sat));
+  border-radius: 24px; padding: 14px 10px;
+  background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.03)), rgba(4,24,36,.40);
+  border: 1px solid var(--glass-edge); border-right: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-hi), 0 24px 50px -30px rgba(0,0,0,.6);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+.nav-sec {
+  font-size: 10px; font-weight: 700; letter-spacing: .12em; color: var(--text-faint);
+  padding: 12px 12px 4px; white-space: nowrap; height: 0; overflow: hidden; opacity: 0;
+  transition: opacity .15s;
+}
+.rail .nav-sec:first-child { padding-top: 2px; }
+.rail.open .nav-sec { height: auto; opacity: 1; }
+.nav-item { height: 42px; border-radius: 14px; color: var(--text-dim); }
+.nav-item:hover { background: rgba(255,255,255,.10); color: var(--text); }
+/* รายการที่เลือกอยู่: แคปซูลฟ้าเรืองแสงแบบในวิดีโอ */
+.nav-item.active, .nav-item.active:hover {
+  color: #fff;
+  background: linear-gradient(180deg, var(--sky-hl), var(--sky-hl-2));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 10px 26px -10px rgba(56,189,248,.85);
+}
+
+/* ---------- แผงเนื้อหาหลัก: กระจกฝ้าแผ่นใหญ่ ---------- */
+.main { padding: 0 0 calc(28px + var(--sab)) 0; }
+.view.active {
+  /* .76 (เดิม .86) — ให้สีและการเคลื่อนไหวของฉากหลังมองทะลุแผงได้ชัดขึ้น
+     ตัวอักษรรองในแผงเข้มขึ้นชดเชย (ตรวจด้วยพิกเซลจริงตลอดรอบแอนิเมชัน: test/panelpx.js) */
+  --panel: rgba(232,243,250,.76);
+  /* ตัวอักษรรองในแผงต้องเข้มขึ้น (ดูหมายเหตุคอนทราสต์ด้านบน) */
+  --text-dim: #34465B; --text-faint: #3D4E63;
+  --surface: rgba(255,255,255,.62); --surface-2: rgba(255,255,255,.50); --surface-3: rgba(255,255,255,.70);
+  --line: rgba(15,40,60,.12); --line-soft: rgba(15,40,60,.08);
+  --surface-glass: rgba(255,255,255,.58);
+  background: linear-gradient(160deg, rgba(255,255,255,.28), rgba(255,255,255,0) 40%), var(--panel);
+  border: 1px solid rgba(255,255,255,.55);
+  border-radius: 28px; padding: 28px 28px 30px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.75), 0 30px 70px -40px rgba(0,0,0,.65);
+  backdrop-filter: blur(26px) saturate(140%);
+  -webkit-backdrop-filter: blur(26px) saturate(140%);
+}
+:root:not([data-theme="light"]) .view.active {
+  --panel: rgba(7,30,44,.64);
+  /* สว่างขึ้นจากเดิม (#A9C2D3/#9AB4C6) เพราะกระจกบางลง แสงสีสว่างจากฉากหลังลอดผ่านมากขึ้น
+     วัดแล้วคำอธิบายการ์ดเหลือ 3.59:1 ในช่วงที่แสงสว่างที่สุดลอยผ่าน */
+  --text-dim: #C8DAE6; --text-faint: #C0D4E1;
+  --surface: rgba(255,255,255,.07); --surface-2: rgba(255,255,255,.05); --surface-3: rgba(255,255,255,.10);
+  --line: rgba(255,255,255,.12); --line-soft: rgba(255,255,255,.07);
+  --surface-glass: rgba(255,255,255,.06);
+  background: linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,0) 40%), var(--panel);
+  border-color: rgba(255,255,255,.14);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 30px 70px -40px rgba(0,0,0,.8);
+}
+
+/* สีหมึกตัวเลขบนกระจก — พื้นที่เห็นจริงของการ์ดคือ "ขาวผสมฟ้ามหาสมุทร" ไม่ใช่ขาวล้วน
+   หมึกบางสีที่เคยผ่าน AA บนขาวจึงเหลือต่ำกว่า 4.5:1 (จักรยานยนต์ 4.42) ต้องเข้มขึ้นอีกขั้น */
+[data-theme="light"] .view.active {
+  --m-cyan-i: #0B6580; --m-sky-i: #064C73; --m-mint-i: #036A4C;
+  --m-amber-i: #8F4106; --m-rose-i: #A11919; --m-violet-i: #5B21B6;
+}
+/* บนการ์ด KPI ที่ย้อมสีเข้มขึ้น หมึกตัวเลขต้องเข้มขึ้นอีกขั้นจึงจะผ่าน AA
+   (วัดแล้ว: ฟ้า 3.95 · เขียว 4.04 · ส้ม 4.49 ก่อนปรับ) — ยังเป็นเฉดเดิม แค่ลึกกว่า */
+[data-theme="light"] .view .kpi {
+  --m-cyan-i: #064A62; --m-sky-i: #053F61; --m-mint-i: #024C35;
+  --m-amber-i: #6B3104; --m-rose-i: #851313; --m-violet-i: #4C1D95;
+}
+/* โหมดมืด: ตัวเลขไล่จากสีหมึกไปทาง "ขาว" แทนไปทางสีประจำประเภท
+   (ม่วง/ชมพูเข้มบนกระจกเข้มเหลือ 3.98:1 — การไล่ไปทางขาวมีแต่เพิ่มคอนทราสต์) */
+:root:not([data-theme="light"]) .kv-num {
+  --kv-base: linear-gradient(118deg, var(--kpi-ink) 0%, var(--kpi-ink) 50%, #F4FBFF 135%);
+}
+
+/* หัวข้อหน้า: ตัวหนาสีเข้มขนาดใหญ่ (เลิกใช้ตัวอักษรไล่สีและเส้นใต้ไล่สี) */
+.view-head { padding-bottom: 0; margin-bottom: 22px; }
+.view-head::after { display: none; }
+.view-title {
+  font-size: 28px; font-weight: 700; letter-spacing: -.025em; line-height: 1.2;
+  background: none; -webkit-text-fill-color: currentColor; color: var(--text);
+}
+.view-desc { font-size: 13px; margin-top: 4px; }
+.view-head.has-actions { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.view-head-text { min-width: 0; }
+.view-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* ปุ่มแคปซูล: แบบใส (รอง) และแบบหมึกดำ (หลัก) ตามวิดีโอ */
+.pill-btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px;
+  border-radius: 99px; font: 600 13px var(--font); cursor: pointer;
+  background: rgba(255,255,255,.55); color: var(--text); border: 1px solid rgba(255,255,255,.75);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 6px 16px -10px rgba(0,0,0,.35);
+  transition: transform .15s, background .15s, box-shadow .15s;
+}
+.pill-btn svg { width: 15px; height: 15px; }
+.pill-btn:hover { background: rgba(255,255,255,.80); transform: translateY(-1px); }
+.pill-btn.ink { background: #0B1117; color: #fff; border-color: #0B1117; box-shadow: 0 10px 22px -12px rgba(0,0,0,.7); }
+.pill-btn.ink:hover { background: #1A232D; }
+:root:not([data-theme="light"]) .pill-btn { background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.18); box-shadow: none; }
+:root:not([data-theme="light"]) .pill-btn:hover { background: rgba(255,255,255,.18); }
+:root:not([data-theme="light"]) .pill-btn.ink { background: #F2FAFE; color: #071A26; border-color: #F2FAFE; }
+.pill-btn:focus-visible { outline: 2px solid var(--sky-hl); outline-offset: 2px; }
+
+/* ---------- การ์ด: กระจกขาวอีกชั้นบนแผงเนื้อหา ---------- */
+.view .card {
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(255,255,255,.35), rgba(255,255,255,0) 55%), var(--surface);
+  border: 1px solid rgba(255,255,255,.70);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.85), 0 12px 30px -22px rgba(6,40,60,.55);
+  /* แผงเนื้อหาเบลอพื้นหลังไว้แล้ว การ์ดไม่ต้องเบลอซ้ำ — ประหยัดการประมวลผลกราฟิกมาก */
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+:root:not([data-theme="light"]) .view .card {
+  background: linear-gradient(160deg, rgba(255,255,255,.06), rgba(255,255,255,0) 55%), var(--surface);
+  border-color: rgba(255,255,255,.10);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 12px 30px -22px rgba(0,0,0,.7);
+}
+/* เส้นไล่สีบนขอบการ์ดทั่วไปเอาออก ให้เรียบแบบกระจก (การ์ด KPI ยังมีสีประจำประเภทอยู่ที่ไอคอนและตัวเลข) */
+.view .card::before { display: none; }
+.view .card:hover { border-color: rgba(255,255,255,.95); box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 18px 38px -22px rgba(6,40,60,.6); }
+:root:not([data-theme="light"]) .view .card:hover { border-color: rgba(255,255,255,.22); }
+.card-title { font-weight: 700; }
+
+/* ---------- การ์ด KPI จัดเรียงแบบในวิดีโอ: ไอคอนกลม → ตัวเลขใหญ่ → ป้ายชื่อ → คำอธิบาย
+   ใช้ display:contents กับ .kpi-top เพื่อจัดลำดับลูกใหม่ด้วย order ได้โดยไม่ต้องแก้ HTML ---------- */
+.view .kpi { display: flex; flex-direction: column; padding: 18px 18px 16px; }
+.kpi .kpi-top { display: contents; }
+.kpi .kpi-icon { order: 0; width: 36px; height: 36px; border-radius: 99px; margin-bottom: 14px;
+  box-shadow: 0 6px 14px -6px var(--kpi-glow), inset 0 1px 0 rgba(255,255,255,.35); }
+.kpi .kpi-value { order: 1; font-size: 30px; }
+.kpi .kpi-label { order: 2; margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--text); }
+.kpi .kpi-foot { order: 3; margin-top: 4px; padding-top: 0; border-top: none; }
+.kpi .kpi-sub { font-size: 11.5px; }
+/* ป้าย % มุมขวาบน แบบป้ายแดงเล็ก ๆ ในวิดีโอ */
+.kpi .kpi-foot .delta { position: absolute; top: 18px; right: 16px; }
+.kpi::before { display: none; }
+/* ลายน้ำไอคอนจางลงอีก ให้กระจกดูสะอาด */
+.kpi::after { opacity: .055; }
+
+/* ---------- การ์ด KPI สีเข้มขึ้น: กระจกย้อมสีประจำประเภท ----------
+   เดิมการ์ด KPI ใช้พื้นกระจกขาวเหมือนการ์ดทั่วไป ทำให้ดูซีดเกินไป
+   ตอนนี้แต่ละใบย้อมสีของตัวเองที่ "พื้น" (background-color) + ขอบสี + เงาเรืองสี
+   ใช้ background-color ไม่ใช่ gradient เพื่อให้ชุดทดสอบคอนทราสต์คำนวณพื้นจริงได้
+   (ชั้นไล่สีด้านบนเป็นแค่ไฮไลต์สว่าง ซึ่งในโหมดสว่างยิ่งเพิ่มคอนทราสต์ของตัวอักษรเข้ม)
+
+   -t = สีพื้นย้อม   -e = สีขอบ   (ค่าความทึบเลือกต่อสี: เหลือง/ส้มสว่างกว่าสีอื่น จึงใช้น้อยกว่า
+   เพื่อให้ความ "เข้ม" ที่ตาเห็นใกล้เคียงกันทุกใบ) */
+:root {
+  /* โหมดมืด: ใช้สีโทนกลาง-เข้ม (ไม่ใช่สีสว่าง) ที่ความทึบสูง — ได้กระจกสีเข้มอิ่ม
+     แต่พื้นยังมืดพอให้ตัวเลขสีสว่างผ่าน AA */
+  --m-cyan-t:rgba(8,145,178,.34);   --m-cyan-e:rgba(103,232,249,.48);
+  --m-sky-t:rgba(2,132,199,.34);    --m-sky-e:rgba(125,211,252,.48);
+  --m-mint-t:rgba(5,150,105,.34);   --m-mint-e:rgba(110,231,183,.46);
+  --m-violet-t:rgba(109,40,217,.34);--m-violet-e:rgba(196,181,253,.48);
+  --m-amber-t:rgba(180,83,9,.36);   --m-amber-e:rgba(252,211,77,.46);
+  --m-rose-t:rgba(190,18,60,.32);   --m-rose-e:rgba(253,164,175,.46);
+}
+[data-theme="light"] {
+  --m-cyan-t:rgba(14,165,233,.22);  --m-cyan-e:rgba(8,145,178,.40);
+  --m-sky-t:rgba(2,132,199,.20);    --m-sky-e:rgba(2,132,199,.40);
+  --m-mint-t:rgba(16,185,129,.22);  --m-mint-e:rgba(5,150,105,.40);
+  --m-violet-t:rgba(139,92,246,.20);--m-violet-e:rgba(124,58,237,.38);
+  --m-amber-t:rgba(245,158,11,.24); --m-amber-e:rgba(217,119,6,.42);
+  --m-rose-t:rgba(244,63,94,.18);   --m-rose-e:rgba(220,38,38,.36);
+}
+.view .card.kpi {
+  background-color: var(--kpi-tint, var(--surface));
+  background-image:
+    radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), var(--sheen, transparent), transparent 62%),
+    linear-gradient(150deg, rgba(255,255,255,.42) 0%, rgba(255,255,255,.12) 38%, rgba(255,255,255,0) 70%),
+    radial-gradient(120% 90% at 100% 100%, var(--kpi-soft) 0%, transparent 60%);
+  border: 1px solid var(--kpi-edge, rgba(255,255,255,.7));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.75), 0 14px 30px -20px var(--kpi-glow);
+}
+:root:not([data-theme="light"]) .view .card.kpi {
+  /* ต้องระบุซ้ำ — กฎการ์ดกระจกโหมดมืดก่อนหน้า (background แบบรวบยอด) เจาะจงกว่า
+     จะรีเซ็ตสีพื้นทิ้ง ทำให้การ์ด KPI โหมดมืดไม่มีสีย้อมเลย */
+  background-color: var(--kpi-tint, var(--surface));
+  background-image:
+    radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), var(--sheen, transparent), transparent 62%),
+    linear-gradient(150deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 55%),
+    radial-gradient(120% 90% at 100% 100%, var(--kpi-soft) 0%, transparent 60%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 14px 32px -20px var(--kpi-glow);
+}
+.view .card.kpi:hover { border-color: var(--kpi-color); box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 20px 40px -18px var(--kpi-glow); }
+/* ลายน้ำไอคอนชัดขึ้นเล็กน้อยให้เข้ากับพื้นสี */
+.view .kpi::after { opacity: .10; }
+/* ตัวอักษรรองบนพื้นย้อมสีต้องเข้มอีกขั้น (โหมดสว่าง) — พื้นไม่ได้ขาวแล้ว */
+[data-theme="light"] .view .kpi { --text-faint: #364657; --text-dim: #334355; }
+/* โหมดมืด: พื้นการ์ดสว่างขึ้นจากสีย้อม ตัวอักษรรองต้องสว่างขึ้นตาม (เดิม 4.59:1 เฉียดเส้น) */
+:root:not([data-theme="light"]) .view .kpi { --text-faint: #D8E7F0; --text-dim: #DCEAF2; }
+
+/* ตาราง: หัวตารางโปร่ง เส้นบาง ให้กลืนกับกระจก */
+.view table.tbl th { background: var(--surface-2); }
+
+/* ---------- ตัวเลือกประเภทรายงาน + segment control เป็นแคปซูล ---------- */
+.seg { border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); padding: 3px; }
+.seg button { border-radius: 99px; }
+.seg button.on { background: #0B1117; color: #fff; box-shadow: 0 6px 14px -8px rgba(0,0,0,.6); }
+:root:not([data-theme="light"]) .seg button.on { background: #F2FAFE; color: #071A26; }
+
+/* ---------- แผ่นรายงาน A4: ยังเป็นกระดาษทึบแบบทางการ ไม่ใช่กระจก ----------
+   แผงกระจกเปลี่ยน --surface/--line/--text-dim ให้โปร่งแสง ซึ่งแผ่นรายงานจะรับต่อมาด้วย
+   จึงต้องคืนค่าสีเดิมของธีม (ชุดเดียวกับ :root / [data-theme="light"] ต้นไฟล์)
+   ไม่งั้นรายงานบนจอจะใสมองทะลุ และสีใน PDF จะไม่ตรงกับที่ออกแบบไว้ */
+#report-sheet {
+  --surface: #131C2E; --surface-2: #1A2438; --surface-3: #212D44;
+  --line: #273449; --line-soft: #1E293B;
+  --text-dim: #8A9AB5; --text-faint: #8192AC;
+}
+[data-theme="light"] #report-sheet {
+  --surface: #FFFFFF; --surface-2: #F5F8FC; --surface-3: #EAF0F8;
+  --line: #D3DDEA; --line-soft: #E2E9F3;
+  --text-dim: #5A6B82; --text-faint: #5E6E82;
+}
+#report-sheet .rp-page { backdrop-filter: none; }
+
+/* ---------- จอกว้าง: เมนูซ้ายขยายพร้อมชื่อเมนูเป็นค่าเริ่มต้น เหมือนในวิดีโอ ---------- */
+@media (min-width: 1280px) {
+  .rail:not(.closed) { width: var(--rail-w-open); flex-basis: var(--rail-w-open); }
+  .rail:not(.closed) .nav-item span { opacity: 1; }
+  .rail:not(.closed) .nav-sec { height: auto; opacity: 1; }
+}
+
+/* ---------- แท็บเล็ต/มือถือ ---------- */
+@media (max-width: 860px) {
+  /* ต้องคืนความสูงเป็น auto — บนมือถือแถบบนตัดเป็น 2 แถว (แถวล่างคือตัวเลือกช่วงเวลา)
+     ถ้าล็อกความสูงไว้ แถวล่างจะล้นออกไปซ่อนอยู่หลังแผงเนื้อหา */
+  .topbar { height: auto; min-height: 56px; margin: calc(8px + var(--sat)) 10px 0; top: calc(6px + var(--sat));
+            border-radius: 20px; padding: 8px 10px 10px; }
+  .shell { padding: 10px 10px 0; }
+  .rail {
+    left: 10px; right: 10px; bottom: calc(10px + var(--sab)); top: auto; height: auto;
+    border-radius: 22px; padding: 6px;
+    background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.04)), rgba(4,24,36,.62);
+  }
+  .nav-sec { display: none; }
+  .nav-item { border-radius: 14px; }
+  .main { padding: 0 0 calc(110px + var(--sab)); }
+  .view.active { border-radius: 22px; padding: 18px 14px 20px; }
+  .view-title { font-size: 22px; }
+  .view-actions { width: 100%; }
+  .view-actions .pill-btn { flex: 1 1 0; justify-content: center; }
+  .kpi .kpi-value { font-size: 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .pill-btn, .pill-btn:hover { transform: none; } }
+
+/* =====================================================================
+   ฉากหลังมหาสมุทรมีชีวิต — เพิ่มสีสันและการเคลื่อนไหว
+   ---------------------------------------------------------------------
+   ชั้นจากล่างขึ้นบน:
+   1) ออโรรา   : แถบสีวงกลม (conic) หมุนช้ามาก 1 รอบ / 140 วิ เบลอจนเป็นม่านแสง
+   2) ลูกแสง 6 : ฟ้า เขียวน้ำทะเล ม่วง ชมพู ฟ้าอ่อน ทองอ่อน ลอยวนคนละจังหวะ
+                + จางเข้าออกสลับกัน ทำให้ "สีเปลี่ยน" โดยไม่ต้องใช้ filter: hue-rotate
+                (การหมุนสีด้วย filter บนชั้นเบลอขนาดใหญ่ ต้องวาดใหม่ทุกเฟรม หนักมาก)
+   3) แสงน้ำ   : ลายแสงระยิบแบบแสงแดดลอดผิวน้ำ เลื่อนช้า ๆ
+   4) ฟองอากาศ : จุดแสงเล็ก ๆ 18 ฟองลอยขึ้นพร้อมส่ายซ้ายขวา
+   ทุกชั้นแอนิเมตเฉพาะ transform / opacity ซึ่งเบราว์เซอร์ทำบนการ์ดจอได้โดยตรง
+
+   ความปลอดภัย:
+   - หยุดเคลื่อนไหวเมื่อแท็บถูกซ่อน (.bg-paused) ไม่กินแบตเปล่า ๆ
+   - เครื่องสเปกต่ำ/มือถือ (.bg-lite) ปิดแสงน้ำและฟองครึ่งหนึ่ง ลดความเบลอ
+   - ผู้ใช้ที่ตั้ง "ลดการเคลื่อนไหว" เห็นสีครบแต่ภาพนิ่ง
+   - แถบบนและเมนูซ้ายเข้มขึ้นเล็กน้อย ให้ตัวหนังสือสีขาวยังผ่าน AA
+     แม้ช่วงที่แสงสว่างที่สุดลอยผ่านด้านหลัง
+   ===================================================================== */
+#bg-fx { contain: strict; }
+
+/* ---------- 1) ออโรรา ---------- */
+#bg-fx .aurora {
+  /* 130vmax (เดิมลองที่ 170) — ยังคลุมทุกมุมจอขณะหมุน แต่พื้นที่ที่ต้องเบลอเล็กลง ~40%
+     ชั้นนี้คือส่วนที่หนักที่สุดของฉากหลัง (วัดแล้ว) จึงประหยัดตรงนี้ก่อน */
+  position: absolute; left: 50%; top: 42%; width: 130vmax; height: 130vmax;
+  margin: -65vmax 0 0 -65vmax; border-radius: 50%;
+  background: conic-gradient(from 0deg,
+      rgba(34,211,238,.55), rgba(45,212,191,.42), rgba(56,189,248,.10),
+      rgba(139,92,246,.48), rgba(236,72,153,.34), rgba(56,189,248,.10),
+      rgba(16,185,129,.42), rgba(14,165,233,.50), rgba(34,211,238,.55));
+  filter: blur(90px); mix-blend-mode: screen; opacity: .50;
+  animation: auroraSpin 140s linear infinite;
+  will-change: transform;
+}
+@keyframes auroraSpin { to { transform: rotate(360deg); } }
+
+/* ---------- 2) ลูกแสง 6 ลูก ---------- */
+#bg-fx .orb, [data-theme="light"] #bg-fx .orb {
+  mix-blend-mode: screen; filter: blur(80px); will-change: transform, opacity;
+}
+#bg-fx .o1 { width: 50vmax; height: 50vmax; left: -14%; top: -18%;
+  background: radial-gradient(circle, rgba(34,211,238,.95) 0%, rgba(8,145,178,.55) 40%, transparent 68%) !important;
+  animation: bgDrift1 26s ease-in-out infinite, orbPulse 11s ease-in-out infinite; }
+#bg-fx .o2 { width: 42vmax; height: 42vmax; right: -12%; top: -10%;
+  background: radial-gradient(circle, rgba(167,139,250,.90) 0%, rgba(109,40,217,.50) 42%, transparent 68%) !important;
+  animation: bgDrift2 31s ease-in-out infinite, orbPulse 13s ease-in-out -4s infinite; }
+#bg-fx .o3 { width: 48vmax; height: 48vmax; left: 20%; bottom: -30%;
+  background: radial-gradient(circle, rgba(52,245,190,.85) 0%, rgba(4,120,87,.50) 42%, transparent 68%) !important;
+  animation: bgDrift3 36s ease-in-out infinite, orbPulse 12s ease-in-out -7s infinite; }
+#bg-fx .o4 { width: 32vmax; height: 32vmax; right: 12%; bottom: -14%;
+  background: radial-gradient(circle, rgba(255,110,170,.80) 0%, rgba(219,39,119,.42) 44%, transparent 70%) !important;
+  animation: bgDrift4 29s ease-in-out infinite, orbPulse 10s ease-in-out -2s infinite; }
+#bg-fx .o5 { position: absolute; border-radius: 50%; width: 36vmax; height: 36vmax; left: 38%; top: 8%;
+  background: radial-gradient(circle, rgba(125,211,252,.85) 0%, rgba(14,165,233,.40) 44%, transparent 70%);
+  animation: bgDrift5 33s ease-in-out infinite, orbPulse 14s ease-in-out -9s infinite; }
+#bg-fx .o6 { position: absolute; border-radius: 50%; width: 26vmax; height: 26vmax; left: 4%; bottom: 6%;
+  background: radial-gradient(circle, rgba(253,224,130,.70) 0%, rgba(245,158,11,.30) 46%, transparent 72%);
+  animation: bgDrift6 38s ease-in-out infinite, orbPulse 16s ease-in-out -5s infinite; }
+/* ความทึบสลับขึ้นลงคนละจังหวะ → ส่วนผสมสีบนจอค่อย ๆ เปลี่ยนไปตลอด */
+@keyframes orbPulse { 0%,100% { opacity: .32; } 50% { opacity: .62; } }
+@keyframes bgDrift5 { 0%,100% { transform: translate3d(0,0,0) scale(1); }   50% { transform: translate3d(-10vmax,8vmax,0) scale(1.18); } }
+@keyframes bgDrift6 { 0%,100% { transform: translate3d(0,0,0) scale(1.1); } 50% { transform: translate3d(12vmax,-6vmax,0) scale(.9); } }
+/* เส้นทางลอยของลูกเดิมกว้างขึ้นเล็กน้อย ให้รู้สึกถึงการเคลื่อนไหวชัดขึ้น */
+@keyframes bgDrift1 { 0%,100% { transform: translate3d(0,0,0) scale(1); }   50% { transform: translate3d(11vmax,7vmax,0) scale(1.16); } }
+@keyframes bgDrift2 { 0%,100% { transform: translate3d(0,0,0) scale(1.08); } 50% { transform: translate3d(-9vmax,9vmax,0) scale(.9); } }
+@keyframes bgDrift3 { 0%,100% { transform: translate3d(0,0,0) scale(.96); }  50% { transform: translate3d(9vmax,-8vmax,0) scale(1.16); } }
+@keyframes bgDrift4 { 0%,100% { transform: translate3d(0,0,0) scale(1.04); } 50% { transform: translate3d(-10vmax,-6vmax,0) scale(.9); } }
+
+/* ---------- 3) แสงน้ำ (caustics) ----------
+   ลายวงแสงซ้อนสองชุดขนาดไม่เท่ากัน เลื่อนสวนทางกัน → เกิดลายระยิบที่ไม่ซ้ำรูปเดิม */
+#bg-fx .caustics {
+  position: absolute; inset: -20%;
+  background-image:
+    radial-gradient(circle at 30% 30%, rgba(186,240,255,.55) 0 2px, transparent 3px 100%),
+    radial-gradient(ellipse 60px 34px at 50% 50%, transparent 58%, rgba(170,236,255,.30) 62%, transparent 70%),
+    radial-gradient(ellipse 90px 52px at 50% 50%, transparent 60%, rgba(140,225,255,.22) 64%, transparent 72%);
+  background-size: 140px 140px, 150px 110px, 230px 170px;
+  mix-blend-mode: soft-light; opacity: .55;
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 20%, #000 20%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 20%, #000 20%, transparent 75%);
+  animation: causticDrift 60s linear infinite;
+  will-change: transform;
+}
+@keyframes causticDrift { from { transform: translate3d(0,0,0) rotate(0deg); } to { transform: translate3d(-140px,-70px,0) rotate(6deg); } }
+
+/* ---------- 4) ฟองอากาศ ---------- */
+#bg-fx .bubbles { position: absolute; inset: 0; }
+#bg-fx .bb {
+  position: absolute; bottom: -24px; left: var(--x); width: var(--s); height: var(--s); border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.95), rgba(255,255,255,.25) 45%, rgba(255,255,255,0) 70%);
+  box-shadow: 0 0 calc(var(--s) * 1.6) rgba(125,211,252,.55);
+  opacity: 0;
+  animation: bubbleRise var(--d) linear var(--l) infinite;
+  will-change: transform, opacity;
+}
+#bg-fx .bb.h-t { box-shadow: 0 0 calc(var(--s) * 1.6) rgba(45,212,191,.60); }
+#bg-fx .bb.h-v { box-shadow: 0 0 calc(var(--s) * 1.6) rgba(167,139,250,.60); }
+#bg-fx .bb.h-p { box-shadow: 0 0 calc(var(--s) * 1.6) rgba(244,114,182,.55); }
+@keyframes bubbleRise {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  8%   { opacity: .75; }
+  25%  { transform: translate3d(var(--w), -28vh, 0); }
+  50%  { transform: translate3d(calc(var(--w) * -0.6), -56vh, 0); }
+  75%  { transform: translate3d(calc(var(--w) * 0.8), -84vh, 0); opacity: .6; }
+  100% { transform: translate3d(0, -112vh, 0); opacity: 0; }
+}
+
+/* ---------- ระดับความสว่างตามโหมด ----------
+   โหมดสว่างแผงกระจกทึบกว่า สีจึงแรงได้อีกนิดโดยไม่กระทบการอ่าน
+   โหมดมืดลดออโรราลงเล็กน้อย ให้การ์ดย้อมสียังเด่นกว่าฉากหลัง */
+[data-theme="light"] #bg-fx .aurora { opacity: .58; }
+:root:not([data-theme="light"]) #bg-fx .aurora { opacity: .44; }
+#bg-fx .mesh { opacity: .30; }
+
+/* แถบบนและเมนูซ้ายเข้มขึ้นเล็กน้อย — ตัวหนังสือสีขาวต้องอ่านได้แม้แสงสว่างที่สุดลอยผ่าน */
+.topbar { background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.02)), rgba(4,22,34,.64); }
+.rail   { background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02)), rgba(3,18,28,.60); }
+/* ตัวอักษรรองบนแถบบน/เมนูซ้ายต้องทึบขึ้น — วัดจากพิกเซลจริงตลอดรอบแอนิเมชัน
+   ช่วงที่แสงสว่างสุดลอยผ่าน ค่าเดิม (.80 / .72) เหลือ 3.68:1 และ 3.14:1 ไม่ผ่าน AA */
+.topbar, .rail { --text-dim: rgba(234,246,252,.94); --text-faint: rgba(226,241,249,.90); }
+
+/* ---------- หยุด / โหมดประหยัด / ลดการเคลื่อนไหว ---------- */
+.bg-paused #bg-fx *, .bg-paused #bg-fx { animation-play-state: paused !important; }
+.bg-lite #bg-fx .caustics { display: none; }
+.bg-lite #bg-fx .bb { display: none; }
+/* โหมดประหยัด (เปิดเองบนเครื่องสเปกต่ำ): ต้นทุนการวาดต้องไม่เกินรุ่นก่อนหน้า
+   - ไม่มีออโรรา (ชั้นที่หนักที่สุด) — ชดเชยสีด้วยลูกแสงที่สว่างขึ้นเล็กน้อย
+   - ลูกแสงเคลื่อน 4 ลูก ไม่กะพริบความทึบ / 2 ลูกที่เหลืออยู่นิ่ง
+   - ฟองอากาศเหลือ 6 ฟอง, ไม่มีแสงน้ำ */
+.bg-lite #bg-fx .aurora { display: none; }
+.bg-lite #bg-fx .orb { animation-name: var(--lite-drift, none) !important; opacity: .5; }
+.bg-lite #bg-fx .o1 { --lite-drift: bgDrift1; }
+.bg-lite #bg-fx .o2 { --lite-drift: bgDrift2; }
+.bg-lite #bg-fx .o3 { --lite-drift: bgDrift3; }
+.bg-lite #bg-fx .o4 { --lite-drift: bgDrift4; }
+.bg-lite #bg-fx .bb:nth-child(3n+1) { display: block; }
+.bg-lite #bg-fx .orb { filter: blur(60px); }
+@media (max-width: 860px) {
+  #bg-fx .caustics { display: none; }
+  #bg-fx .bb:nth-child(n+10) { display: none; }
+}
+/* ผู้ใช้เลือก "ปิดการเคลื่อนไหว" ในตั้งค่า — ผลเดียวกับ prefers-reduced-motion */
+.bg-off #bg-fx .aurora, .bg-off #bg-fx .caustics, .bg-off #bg-fx .orb { animation: none !important; }
+.bg-off #bg-fx .orb { opacity: .45; }
+.bg-off #bg-fx .bubbles, .bg-off #bg-fx .caustics { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  #bg-fx .aurora, #bg-fx .caustics, #bg-fx .orb { animation: none !important; }
+  #bg-fx .orb { opacity: .45; }
+  #bg-fx .bubbles { display: none; }
+}
 </style>
 </head>
 <body>
@@ -1196,8 +1678,14 @@ pre.code {
 <div id="app">
 
   <!-- พื้นหลังเคลื่อนไหวของแดชบอร์ด -->
+  <!-- ฉากหลังมีชีวิต: ออโรรา → ลูกแสง 6 ลูก → แสงน้ำ (caustics) → ฟองอากาศ → เส้นตาราง
+       ทุกชั้นเคลื่อนด้วย transform/opacity เท่านั้น (เบราว์เซอร์ทำบนการ์ดจอ ไม่ต้องวาดใหม่) -->
   <div id="bg-fx" aria-hidden="true">
-    <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="orb o4"></div>
+    <div class="aurora"></div>
+    <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
+    <div class="orb o4"></div><div class="orb o5"></div><div class="orb o6"></div>
+    <div class="caustics"></div>
+    <div class="bubbles"><i class="bb h-c" style="--x:33.1%;--s:6px;--d:23.1s;--l:-1.1s;--w:40px"></i><i class="bb h-t" style="--x:37.1%;--s:4px;--d:32.4s;--l:-7.0s;--w:17px"></i><i class="bb h-c" style="--x:8.7%;--s:5px;--d:25.9s;--l:-1.5s;--w:32px"></i><i class="bb h-c" style="--x:62.5%;--s:4px;--d:26.4s;--l:-10.5s;--w:45px"></i><i class="bb h-c" style="--x:55.4%;--s:6px;--d:21.2s;--l:-3.1s;--w:18px"></i><i class="bb h-c" style="--x:55.8%;--s:6px;--d:17.9s;--l:-10.2s;--w:20px"></i><i class="bb h-v" style="--x:54.6%;--s:5px;--d:26.2s;--l:-16.2s;--w:30px"></i><i class="bb h-c" style="--x:43.0%;--s:10px;--d:24.4s;--l:-22.5s;--w:26px"></i><i class="bb h-c" style="--x:78.3%;--s:7px;--d:17.5s;--l:-5.3s;--w:30px"></i><i class="bb h-c" style="--x:72.0%;--s:8px;--d:27.0s;--l:-2.0s;--w:30px"></i><i class="bb h-c" style="--x:74.7%;--s:6px;--d:32.8s;--l:-13.8s;--w:45px"></i><i class="bb h-t" style="--x:75.4%;--s:10px;--d:22.1s;--l:-7.7s;--w:30px"></i><i class="bb h-c" style="--x:8.6%;--s:5px;--d:33.0s;--l:-15.6s;--w:35px"></i><i class="bb h-c" style="--x:72.2%;--s:8px;--d:27.6s;--l:-27.4s;--w:40px"></i><i class="bb h-c" style="--x:70.8%;--s:10px;--d:16.4s;--l:-7.6s;--w:19px"></i><i class="bb h-t" style="--x:49.4%;--s:7px;--d:29.8s;--l:-3.9s;--w:22px"></i><i class="bb h-c" style="--x:90.0%;--s:14px;--d:17.5s;--l:-7.9s;--w:32px"></i><i class="bb h-t" style="--x:80.7%;--s:8px;--d:28.7s;--l:-28.3s;--w:36px"></i></div>
     <div class="mesh"></div>
   </div>
 
@@ -1237,14 +1725,19 @@ pre.code {
   </header>
 
   <div class="shell">
-    <nav class="rail" id="rail">
+    <!-- เมนูซ้ายแบบแผงกระจกลอย จัดเป็นหมวด (หัวหมวดแสดงเฉพาะตอนเมนูขยาย) -->
+    <nav class="rail" id="rail" aria-label="เมนูหลัก">
+      <div class="nav-sec">แดชบอร์ด</div>
       <button class="nav-item active" data-view="overview"><svg><use href="#i-grid"/></svg><span>ภาพรวม</span></button>
       <button class="nav-item" data-view="hourly"><svg><use href="#i-clock"/></svg><span>รายชั่วโมง</span></button>
       <button class="nav-item" data-view="daily"><svg><use href="#i-calendar"/></svg><span>รายวัน</span></button>
+      <div class="nav-sec">วิเคราะห์</div>
       <button class="nav-item" data-view="gates"><svg><use href="#i-door"/></svg><span>รายประตู</span></button>
       <button class="nav-item" data-view="compare"><svg><use href="#i-compare"/></svg><span>เปรียบเทียบ</span></button>
+      <div class="nav-sec">ส่งออก</div>
       <button class="nav-item" data-view="report"><svg><use href="#i-report"/></svg><span>รายงาน</span></button>
       <div class="rail-foot">
+        <div class="nav-sec">ระบบ</div>
         <button class="nav-item" id="btn-settings"><svg><use href="#i-gear"/></svg><span>ตั้งค่า</span></button>
       </div>
     </nav>
@@ -1253,9 +1746,16 @@ pre.code {
 
       <!-- ---------- ภาพรวม ---------- -->
       <section class="view active" id="view-overview">
-        <div class="view-head">
-          <h2 class="view-title">ภาพรวม</h2>
-          <p class="view-desc" id="ov-desc">สรุปยอดรวมและการเปลี่ยนแปลงเทียบกับช่วงฐาน</p>
+        <div class="view-head has-actions">
+          <div class="view-head-text">
+            <!-- คำทักทายตามช่วงเวลา (ตั้งโดย updateGreeting) — หัวข้อหน้าจริงอยู่ใน aria-label -->
+            <h2 class="view-title" id="ov-greet" aria-label="ภาพรวม">ภาพรวม</h2>
+            <p class="view-desc" id="ov-desc">สรุปยอดรวมและการเปลี่ยนแปลงเทียบกับช่วงฐาน</p>
+          </div>
+          <div class="view-actions">
+            <button class="pill-btn" id="ov-sync"><svg><use href="#i-refresh"/></svg>ซิงค์ข้อมูล</button>
+            <button class="pill-btn ink" id="ov-export"><svg><use href="#i-report"/></svg>ส่งออกรายงาน</button>
+          </div>
         </div>
         <div class="grid g-kpi" id="kpi-grid"></div>
 
@@ -1474,222 +1974,236 @@ pre.code {
       <label for="in-autosync" style="margin:0;font-size:12.5px;color:var(--text);font-weight:600">ซิงค์อัตโนมัติเมื่อเปิดแอป</label>
     </div>
 
+    <!-- เอฟเฟคพื้นหลัง: เครื่องที่ช้าเลือกประหยัดหรือปิดได้ (มีผลทันที จำค่าไว้ในเครื่องนี้) -->
+    <div class="field" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <label for="in-bgfx" style="margin:0;font-size:12.5px;color:var(--text);font-weight:600">เอฟเฟคพื้นหลัง</label>
+      <select class="input" id="in-bgfx" style="width:auto;min-width:220px;height:36px">
+        <option value="auto">อัตโนมัติ (ตามสเปกเครื่อง)</option>
+        <option value="full">เต็ม — ออโรรา แสงน้ำ ฟองอากาศ</option>
+        <option value="lite">ประหยัด — ลดชั้นเอฟเฟค</option>
+        <option value="off">ปิดการเคลื่อนไหว</option>
+      </select>
+    </div>
+
     <details style="margin-top:6px">
-      <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-dim);padding:7px 0">โค้ด Apps Script (v50) — วางทับของเดิมแล้ว Deploy ใหม่ ▾</summary>
+      <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-dim);padding:7px 0">โค้ด Apps Script (v54) — วางทับของเดิมแล้ว Deploy ใหม่ (คลิกเพื่อเปิด)</summary>
       <ol style="font-size:11.5px;color:var(--text-dim);line-height:1.8;padding-left:19px;margin:9px 0">
         <li>เปิด <b>script.google.com</b> → โปรเจกต์เดิม → ลบโค้ดเก่าทั้งหมด วางโค้ดนี้แทน</li>
-        <li>เลือกฟังก์ชัน <b>authorizeScopes</b> ข้างปุ่ม Run ▶ แล้วกด <b>Run</b> (ดู Log จะบอกว่ารันในนามบัญชีไหน และเห็นกี่ไฟล์)</li>
-        <li><b>Deploy → Manage deployments → ดินสอ → New version → Deploy</b> — ขั้นนี้ขาดไม่ได้</li>
+        <li>เมนู <b>Services (+)</b> → เพิ่ม <b>Drive API</b> (จำเป็นถ้ามีไฟล์ .xlsx) และ <b>Google Sheets API</b> (ไม่บังคับ แต่อ่านเร็วขึ้นมาก)</li>
+        <li>เลือกฟังก์ชัน <b>authorizeScopes</b> ข้างปุ่ม Run ▶ แล้วกด <b>Run</b> และกดอนุญาตสิทธิ์</li>
+        <li>เลือกฟังก์ชัน <b>installWarmTrigger</b> แล้วกด <b>Run</b> หนึ่งครั้ง — ระบบจะอุ่นแคชทุกชั่วโมง เปิดแอปเมื่อไหร่ก็โหลดเร็ว</li>
+        <li><b>Deploy → Manage deployments → ดินสอ → New version → Deploy</b> — ขั้นนี้ขาดไม่ได้ (URL เดิมใช้ต่อได้)</li>
       </ol>
       <button class="btn btn-sm" id="btn-copy-gas" style="margin-bottom:9px"><svg><use href="#i-copy"/></svg>คัดลอกโค้ด</button>
       <pre class="code" id="gas-code">/**
- * SBK Traffic Intelligence — Google Drive Bridge  v51
+ * SBK Traffic Intelligence — Google Drive Bridge  v54
  * ==========================================================================
- * เปลี่ยนแนวคิดจากเวอร์ชันก่อนทั้งหมด:
+ * หน้าที่: อ่านไฟล์สรุปยอดลูกค้า/รถรายเดือนในโฟลเดอร์ Drive แล้วส่ง "ผลสรุป" เป็น JSON
+ * เล็ก ๆ ให้หน้าเว็บ (ไม่ส่งไฟล์ทั้งก้อน) ผ่าน JSONP จึงใช้ได้แม้เปิดหน้าเว็บแบบ file://
  *
- *   เดิม  → ส่งไฟล์ Excel ทั้งก้อน (base64 ~350KB/เดือน) หรือค่าทุกเซลล์ทุกชีต
- *           มาให้เบราว์เซอร์แกะเอง → ช้ามาก และพังง่ายเมื่อเลย์เอาต์เพี้ยน
- *
- *   ใหม่  → สรุปตัวเลขที่ต้องใช้ "ฝั่งเซิร์ฟเวอร์" แล้วส่งกลับเป็น JSON เล็ก ๆ
- *           (~25KB/เดือน, เล็กลง ~14 เท่า) พร้อมแคชผลไว้ ทำให้โหลดซ้ำแทบทันที
- *
- * ★ v51 — โหลดตามต้องการ (on-demand) ★
- *   โฟลเดอร์จริงมีราว 60 ไฟล์ (ม.ค.2565–ธ.ค.2569) รวมกว่า 1,800 ชีต
- *   การสรุปทุกไฟล์ในคำขอเดียวใช้เวลาเกิน "ขีดจำกัด 6 นาที" ของ Apps Script แน่นอน
- *   คำขอจึงตายกลางทางและฝั่งเว็บขึ้นว่าเชื่อมต่อไม่สำเร็จ แก้โดยแยกเป็น 2 จังหวะ:
- *     1) mode=list   อ่านแค่ชื่อ/เวลาแก้ไข ไม่เปิดชีต → ได้รายชื่อครบทุกเดือนในไม่กี่วินาที
- *     2) mode=summary&amp;ids=... อ่านเฉพาะเดือนที่ผู้ใช้เลือกดูจริง ครั้งละไม่เกิน MAX_SUMMARY_FILES
- *
- * จุดสำคัญที่แก้ปัญหา "ข้อมูลไม่ถูกต้อง":
- *   • อ่านตำแหน่งจาก "ป้ายข้อความ" ไม่ใช่เลขแถวตายตัว (label-driven)
- *     ถ้าไฟล์เดือนใหม่แทรก/ลบแถว ก็ยังอ่านถูก
- *   • รายงานกลับทุกชีตที่อ่านไม่สำเร็จ แทนที่จะเงียบแล้วให้ตัวเลขผิด
- *   • แยกตารางลูกค้า (10.00–24.00 น.) ออกจากตารางรถยนต์ (01.00–24.00 น.)
- *     ให้ชัดเจน — การเอาสองตารางนี้มารวมกันคือที่มาของ Peak Hour ที่เพี้ยน
+ * ★ สิ่งที่เปลี่ยนใน v54 ★
+ *   ความเร็ว
+ *   • แคชถาวรใน Drive (โฟลเดอร์ _sbk_ti_summary_cache) — เดิมแคชอยู่ได้แค่ 6 ชม.
+ *     ครบเวลาแล้วต้องอ่าน 30 ชีตใหม่ทุกเดือน ตอนนี้อ่านซ้ำเฉพาะเมื่อไฟล์ถูกแก้ไขจริง
+ *   • อ่านทุกชีตของไฟล์ในคำขอเดียวด้วย Sheets API (ถ้าเปิดบริการไว้)
+ *     แทนการเรียก getValues() ทีละชีต 30 ครั้ง
+ *   • mode=list บอกว่าเดือนไหน "พร้อม" (มีแคชแล้ว) หน้าเว็บจึงขอทีละหลายเดือนได้
+ *   • จำกัดเวลาทำงานต่อคำขอ (TIME_BUDGET_MS) งานที่ไม่ทันจะส่งกลับเป็น pending
+ *     ให้หน้าเว็บขอต่อ แทนที่จะรอจนหมดเวลา 6 นาทีแล้วตายทั้งคำขอ
+ *   • ฟังก์ชัน warmAll() + installWarmTrigger() อุ่นแคชล่วงหน้าทุกชั่วโมง
+ *   ความถูกต้อง
+ *   • รองรับ Drive API v3 (ค่าเริ่มต้นของโปรเจกต์ใหม่) — เดิมเรียก Drive.Files.insert
+ *     ซึ่งไม่มีใน v3 ไฟล์ .xlsx ทุกไฟล์จึงอ่านไม่ได้
+ *   • จับคู่คอลัมน์ชั่วโมงจาก "ป้ายเวลาในหัวตาราง" ไม่ใช่นับต่อกันไปเอง
+ *     ถ้าหัวตารางขาดหรือเกินไปช่องหนึ่ง จะไม่ไปอ่านคอลัมน์ "รวม" มาบวกซ้ำ
+ *   • แยกตาราง "เข้า" กับ "ออก" จากตำแหน่งเทียบกับแถวสรุปยอดเข้า ไม่ใช่ลำดับที่เจอ
+ *   • หาคอลัมน์ป้ายข้อความเอง (A–D) ถ้ามีการแทรกคอลัมน์ก็ยังอ่านถูก
+ *   • ตรวจยอดสรุปเทียบผลรวมรายประตูทุกวัน แล้วแจ้งวันที่ไม่ตรงกลับไป (dayIssues)
+ *   • ไฟล์สองไฟล์เป็นเดือนเดียวกัน → ใช้ไฟล์ที่แก้ไขล่าสุด และแจ้งไฟล์ที่ข้ามไว้
+ *   • ลบไฟล์ชั่วคราวจากการแปลง .xlsx เสมอ แม้อ่านพังกลางทาง
  *
  * โหมดการใช้งาน (query string):
- *   ?mode=list                    → รายชื่อ + เดือน/ปี ของทุกไฟล์ (ไม่เปิดอ่านชีตเลย จึงเร็วมาก)
- *   ?mode=summary&amp;ids=ID1|ID2     → สรุปเฉพาะไฟล์ที่ระบุ — ต้องระบุ ids เสมอ
- *   ?mode=diag                    → ข้อมูลวินิจฉัย: บัญชีที่รัน, สิทธิ์, จำนวนไฟล์
+ *   ?mode=ping                    → ตอบทันที ไม่แตะ Drive (ใช้ตรวจว่าการ Deploy ใช้ได้)
+ *   ?mode=list                    → รายชื่อ + เดือน/ปี + สถานะแคชของทุกไฟล์ (ไม่เปิดชีต)
+ *   ?mode=summary&amp;ids=ID1|ID2     → สรุปเฉพาะไฟล์ที่ระบุ
+ *   ?mode=diag                    → ข้อมูลวินิจฉัย: บัญชีที่รัน, สิทธิ์, บริการที่เปิดอยู่
  *   &amp;folderIds=ID1|ID2            → ระบุโฟลเดอร์เอง (ไม่ระบุ = ใช้ค่าตั้งต้น)
- *   &amp;nocache=1                    → ข้ามแคช อ่านใหม่จากไฟล์
- *   &amp;callback=fn                  → ตอบกลับเป็น JSONP (เลี่ยง CORS ได้ทุกกรณี)
+ *   &amp;nocache=1                    → ข้ามแคชทุกชั้น อ่านใหม่จากไฟล์
+ *   &amp;fresh=1                      → (list) ข้ามแคชรายชื่อไฟล์ 60 วินาที
+ *   &amp;callback=fn                  → ตอบกลับเป็น JSONP
+ *
+ * การติดตั้ง (ครั้งแรก):
+ *   1) Services → + → เพิ่ม "Drive API" และ "Google Sheets API" (ไม่บังคับแต่เร็วขึ้นมาก)
+ *   2) Run ▶ authorizeScopes  แล้วกดอนุญาต
+ *   3) Run ▶ installWarmTrigger  (ครั้งเดียว — ให้ระบบอุ่นแคชเองทุกชั่วโมง)
+ *   4) Deploy → New deployment → Web app · Execute as: Me · Who has access: Anyone
  * ==========================================================================
  */
 
-var SCRIPT_VERSION = 51;
+var SCRIPT_VERSION = 54;
+/* เปลี่ยนเลขนี้เมื่อแก้วิธีอ่านตัวเลข — แคชทุกชั้น (ฝั่งสคริปต์และในเบราว์เซอร์) จะหมดอายุเอง */
+var PARSER_VERSION = 4;
 
-// โฟลเดอร์ที่จะสแกน — ใส่ได้หลายอัน ระบบจะไล่โฟลเดอร์ย่อยให้ด้วย
-// โฟลเดอร์เดียว — "ข้อมูลเปรียบเทียบ ยอดลูกค้าและยอดรถยนต์" มีครบ 60 เดือน
 var DEFAULT_FOLDER_IDS = ['1YJZGlGjGbwn8-A9MChc--yCVSSdl28nu'];
 
-var MAX_DEPTH  = 3;        // ความลึกโฟลเดอร์ย่อยที่ไล่เข้าไป
-var MAX_SUMMARY_FILES = 4; // ไฟล์สูงสุดต่อ 1 คำขอ summary — กันชนลิมิตเวลา 6 นาที
-var SKIP_FOLDER_RE = /^_/; // ข้ามโฟลเดอร์ขึ้นต้นด้วย _ (เช่น _cache_sbk_unified) ไม่ใช่ข้อมูลต้นทาง
-var CACHE_SECS = 21600;    // อายุแคช 6 ชม. (สูงสุดที่ CacheService รองรับ)
+var MAX_DEPTH         = 3;      // ความลึกโฟลเดอร์ย่อยที่ไล่เข้าไป
+var MAX_SUMMARY_FILES = 24;     // ไฟล์สูงสุดต่อ 1 คำขอ (ไฟล์ที่มีแคชอ่านได้เร็วมาก)
+var TIME_BUDGET_MS    = 60000;  // เกินนี้แล้วไม่เริ่มไฟล์ใหม่ที่ต้องอ่านจากชีต → ส่งกลับเป็น pending
+var SKIP_FOLDER_RE    = /^_/;   // ข้ามโฟลเดอร์ขึ้นต้นด้วย _ (ที่เก็บแคช ไม่ใช่ข้อมูลต้นทาง)
+var CACHE_SECS        = 21600;  // CacheService เก็บได้สูงสุด 6 ชม.
+var LIST_CACHE_SECS   = 60;     // แคชรายชื่อไฟล์สั้น ๆ กันการกดซ้ำรัว ๆ
+var STORE_FOLDER_NAME = '_sbk_ti_summary_cache';
+var TMP_PREFIX        = '__sbk_tmp_';
 
 /* ===== ป้ายข้อความที่ใช้ระบุตำแหน่งข้อมูลในชีต ============================
-   ใช้ "ขึ้นต้นด้วย" และตัดช่องว่างซ้ำออกก่อนเทียบ เพราะไฟล์จริงเว้นวรรคไม่เท่ากัน */
+   เทียบแบบ "ขึ้นต้นด้วย" หลังยุบช่องว่างซ้ำ เพราะไฟล์จริงเว้นวรรคไม่เท่ากัน */
 var LBL = {
-  custIn   : 'ยอดลูกค้าเข้าใช้บริการ',
-  carIn24  : 'ยอดรถยนต์เข้า ทั้งหมด',
-  carIn1022: 'ยอดรถยนต์เข้า  10.00',
-  mc       : 'ยอด จยย',
-  taxi     : 'ยอด แท็กซี่',
-  dlv      : 'ยอด เดลิเวอรี่',
-  custOut  : 'ยอดลูกค้าออกจากใช้บริการ',
-  carOut24 : 'ยอดรถยนต์ออก ทั้งหมด',
-  carOut1022:'ยอดรถยนต์ออก  10.00',
-  sumRow   : 'รวม',
-  delivery : 'เดลิเวอรี่'
+  custIn    : 'ยอดลูกค้าเข้าใช้บริการ',
+  carIn24   : 'ยอดรถยนต์เข้า ทั้งหมด',
+  carIn1022 : 'ยอดรถยนต์เข้า 10.00',
+  mc        : 'ยอด จยย',
+  taxi      : 'ยอด แท็กซี่',
+  dlv       : 'ยอด เดลิเวอรี่',
+  custOut   : 'ยอดลูกค้าออกจากใช้บริการ',
+  carOut24  : 'ยอดรถยนต์ออก ทั้งหมด',
+  carOut1022: 'ยอดรถยนต์ออก 10.00',
 };
+var SUM_ROW  = 'รวม';
+var DLV_ROW  = 'เดลิเวอรี่';
+var HEAD_ROW = 'จุดประตู';
+var LABEL_COLS = 4;            // ค้นหาป้ายในคอลัมน์ A–D
+
+var MONTH_ABBR = ['ม.ค','ก.พ','มี.ค','เม.ย','พ.ค','มิ.ย','ก.ค','ส.ค','ก.ย','ต.ค','พ.ย','ธ.ค'];
+var MONTH_FULL = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน',
+                  'กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 
 // ---------------------------------------------------------------- entrypoint
 function doGet(e) {
+  var t0 = Date.now();
   var p  = (e &amp;&amp; e.parameter) ? e.parameter : {};
   var cb = p.callback || null;
+  var mode = p.mode || 'summary';
   try {
-    var mode    = p.mode || 'summary';
+    if (mode === 'ping') {
+      return respond_(base_({ ok: true, mode: 'ping', services: services_() }, t0), cb);
+    }
     var nocache = p.nocache === '1';
-    var ids     = p.folderIds ? String(p.folderIds).split('|') : DEFAULT_FOLDER_IDS.slice();
-    ids = ids.map(trim_).filter(nonEmpty_);
+    var folderIds = (p.folderIds ? String(p.folderIds).split('|') : DEFAULT_FOLDER_IDS.slice())
+      .map(trim_).filter(nonEmpty_);
+    if (!folderIds.length) folderIds = DEFAULT_FOLDER_IDS.slice();
 
-    /* ทางลัดสำหรับ mode=summary ที่ระบุ ids มาแล้ว
-       ไม่ต้องสแกนทั้ง 60 ไฟล์เพื่อหาแค่ 2 ไฟล์ — เปิดจาก id ตรง ๆ เร็วกว่ามาก
-       แต่ต้องตรวจก่อนว่าไฟล์นั้นอยู่ใต้โฟลเดอร์ที่อนุญาตจริง เพราะ Web App นี้
-       ตั้ง "Anyone" ถ้าไม่ตรวจ ใครก็ส่ง id ไฟล์อะไรก็ได้มาอ่านผ่านสิทธิ์ของเจ้าของสคริปต์ */
-    if (mode === 'summary' &amp;&amp; p.ids) {
-      var wantFast = String(p.ids).split('|').map(trim_).filter(nonEmpty_);
-      if (wantFast.length &amp;&amp; wantFast.length &lt;= MAX_SUMMARY_FILES) {
-        var allowed = {};
-        for (var ai = 0; ai &lt; ids.length; ai++) allowed[ids[ai]] = true;
-        var fastOut = [], fastFail = [];
-        for (var fi = 0; fi &lt; wantFast.length; fi++) {
-          try {
-            var file = DriveApp.getFileById(wantFast[fi]);
-            if (!isUnderAllowedFolder_(file, allowed)) {
-              fastFail.push({ id: wantFast[fi], error: 'ไฟล์นี้ไม่ได้อยู่ในโฟลเดอร์ที่อนุญาต' });
-              continue;
-            }
-            fastOut.push(summarizeFile_({
-              id: file.getId(), name: file.getName(), folder: '',
-              updated: file.getLastUpdated().getTime(), size: file.getSize(),
-              isSheet: file.getMimeType() === MimeType.GOOGLE_SHEETS
-            }, nocache));
-          } catch (ferr) {
-            fastFail.push({ id: wantFast[fi], error: String(ferr) });
-          }
-        }
-        return respond_({ ok: true, version: SCRIPT_VERSION, mode: 'summary',
-          runAs: effectiveUser_(), folders: [], skipped: [], failed: fastFail, files: fastOut }, cb);
+    if (mode === 'summary') {
+      var want = p.ids ? String(p.ids).split('|').map(trim_).filter(nonEmpty_) : [];
+      if (!want.length) {
+        return respond_(base_({ ok: false, code: 'NO_IDS',
+          error: 'ต้องระบุพารามิเตอร์ ids (เรียก mode=list ก่อนเพื่อดูรายชื่อไฟล์)' }, t0), cb);
       }
+      if (want.length &gt; MAX_SUMMARY_FILES) {
+        return respond_(base_({ ok: false, code: 'TOO_MANY',
+          error: 'ขอข้อมูลครั้งละไม่เกิน ' + MAX_SUMMARY_FILES + ' ไฟล์ (ขอมา ' + want.length + ')' }, t0), cb);
+      }
+      var r = summarizeMany_(want, folderIds, nocache, t0);
+      return respond_(base_({ ok: true, mode: 'summary', failed: r.failed, pending: r.pending, files: r.files }, t0), cb);
     }
 
-    var scan = scanFolders_(ids);
+    var scan = listCached_(folderIds, nocache || p.fresh === '1');
 
     if (mode === 'diag') {
-      return respond_({
-        ok: true, version: SCRIPT_VERSION, mode: 'diag',
-        runAs: effectiveUser_(), folders: scan.folders,
-        skipped: scan.skipped, fileCount: scan.files.length,
+      return respond_(base_({
+        ok: true, mode: 'diag', folders: scan.folders, skipped: scan.skipped,
+        fileCount: scan.files.length, services: services_(),
         files: scan.files.map(function (f) { return { name: f.name, folder: f.folder }; })
-      }, cb);
+      }, t0), cb);
     }
 
     if (mode === 'list') {
-      /* อ่านแค่ metadata — ไม่เปิดสเปรดชีตเลยแม้แต่ไฟล์เดียว จึงเสร็จในไม่กี่วินาที
-         แม้โฟลเดอร์จะมี 60 ไฟล์ และแนบเดือน/ปีมาให้ ฝั่งเว็บจะได้สร้างเมนูเลือกช่วงได้ทันที */
-      return respond_({
-        ok: true, version: SCRIPT_VERSION, mode: 'list',
-        runAs: effectiveUser_(), folders: scan.folders, skipped: scan.skipped,
+      var ready = storeIndex_();
+      return respond_(base_({
+        ok: true, mode: 'list', folders: scan.folders, skipped: scan.skipped, listCached: !!scan.cached,
         files: scan.files.map(function (f) {
           var per = parsePeriod_(f.name);
+          var ix = ready[f.id];
           return { id: f.id, name: f.name, folder: f.folder, updated: f.updated, size: f.size,
-                   month: per.month, year: per.year, label: per.label };
+                   month: per.month, year: per.year, label: per.label,
+                   ready: !!(ix &amp;&amp; ix.u === f.updated &amp;&amp; ix.p === PARSER_VERSION) };
         })
-      }, cb);
+      }, t0), cb);
     }
 
-    // ---- mode = summary ----------------------------------------------------
-    var want = p.ids ? String(p.ids).split('|').map(trim_).filter(nonEmpty_) : null;
-
-    /* บังคับให้ระบุ ids เสมอ
-       ถ้าปล่อยให้สรุปทั้งโฟลเดอร์ได้ คำขอจะใช้เวลาเกินลิมิต 6 นาทีแล้วตายเงียบ ๆ
-       ซึ่งฝั่งเว็บแยกไม่ออกจาก "เชื่อมต่อไม่ได้" — เป็นที่มาของปัญหาเดิม */
-    if (!want || !want.length) {
-      return respond_({ ok: false, version: SCRIPT_VERSION, runAs: effectiveUser_(),
-        error: 'ต้องระบุพารามิเตอร์ ids (เรียก mode=list ก่อนเพื่อดูรายชื่อไฟล์) ' +
-               'โฟลเดอร์นี้มี ' + scan.files.length + ' ไฟล์ การสรุปทั้งหมดพร้อมกันจะเกินเวลาทำงานของ Apps Script' }, cb);
-    }
-    if (want.length &gt; MAX_SUMMARY_FILES) {
-      return respond_({ ok: false, version: SCRIPT_VERSION, runAs: effectiveUser_(),
-        error: 'ขอข้อมูลครั้งละไม่เกิน ' + MAX_SUMMARY_FILES + ' ไฟล์ (ขอมา ' + want.length + ')' }, cb);
-    }
-
-    var byId = {};
-    for (var k = 0; k &lt; scan.files.length; k++) byId[scan.files[k].id] = scan.files[k];
-
-    var out = [], failed = [];
-    for (var i = 0; i &lt; want.length; i++) {
-      var meta = byId[want[i]];
-      if (!meta) { failed.push({ id: want[i], error: 'ไม่พบไฟล์นี้ในโฟลเดอร์ที่สแกน' }); continue; }
-      try {
-        out.push(summarizeFile_(meta, nocache));
-      } catch (err) {
-        failed.push({ name: meta.name, error: String(err) });
-      }
-    }
-    return respond_({
-      ok: true, version: SCRIPT_VERSION, mode: 'summary',
-      runAs: effectiveUser_(), folders: scan.folders,
-      skipped: scan.skipped, failed: failed, files: out
-    }, cb);
-
+    return respond_(base_({ ok: false, code: 'BAD_MODE', error: 'ไม่รู้จัก mode=' + mode }, t0), cb);
   } catch (err) {
-    return respond_({ ok: false, version: SCRIPT_VERSION, error: String(err),
-                      runAs: effectiveUser_() }, cb);
+    return respond_(base_({ ok: false, code: errCode_(err), error: friendlyError_(err) }, t0), cb);
   }
 }
 
-// ------------------------------------------------------------ folder scanning
-function scanFolders_(ids) {
-  var files = [], skipped = [], folders = [];
-  for (var i = 0; i &lt; ids.length; i++) {
-    var fid = ids[i];
+function base_(obj, t0) {
+  obj.version = SCRIPT_VERSION;
+  obj.parser = PARSER_VERSION;
+  obj.runAs = effectiveUser_();
+  obj.elapsedMs = Date.now() - t0;
+  obj.serverTime = Date.now();
+  return obj;
+}
+
+function services_() {
+  return {
+    driveApi: typeof Drive !== 'undefined' &amp;&amp; !!Drive.Files,
+    driveApiVersion: driveApiVersion_(),
+    sheetsApi: typeof Sheets !== 'undefined' &amp;&amp; !!Sheets.Spreadsheets,
+  };
+}
+
+// ------------------------------------------------------------- summary batch
+/**
+ * สรุปหลายไฟล์ในคำขอเดียว โดยคุมเวลา:
+ *   • ไฟล์ที่มีแคช อ่านได้ทันทีเสมอ (ไม่นับเวลา)
+ *   • ไฟล์ที่ต้องอ่านจากชีต เริ่มได้เมื่อยังไม่เกิน TIME_BUDGET_MS (อย่างน้อย 1 ไฟล์ต่อคำขอ)
+ *   • ที่เหลือส่งกลับใน pending ให้หน้าเว็บขอต่อ
+ */
+function summarizeMany_(ids, folderIds, nocache, t0) {
+  var allowed = {};
+  for (var i = 0; i &lt; folderIds.length; i++) allowed[folderIds[i]] = true;
+  var out = [], failed = [], pending = [], heavy = 0;
+  for (var k = 0; k &lt; ids.length; k++) {
+    var id = ids[k];
     try {
-      var folder = DriveApp.getFolderById(fid);
-      var n0 = files.length, s0 = skipped.length;
-      collect_(folder, 0, files, skipped);
-      folders.push({ id: fid, name: folder.getName(),
-                     matched: files.length - n0, skipped: skipped.length - s0 });
+      var file = DriveApp.getFileById(id);
+      if (!isAllowed_(file, allowed)) {
+        failed.push({ id: id, code: 'NOT_ALLOWED', error: 'ไฟล์นี้ไม่ได้อยู่ในโฟลเดอร์ที่ระบุ' });
+        continue;
+      }
+      var meta = metaOf_(file, '');
+      var hit = nocache ? null : readCached_(meta);
+      if (hit) { out.push(hit); continue; }
+      if (heavy &gt; 0 &amp;&amp; Date.now() - t0 &gt; TIME_BUDGET_MS) { pending.push(id); continue; }
+      heavy++;
+      out.push(summarizeFile_(meta));
     } catch (err) {
-      folders.push({ id: fid, name: null, matched: 0, skipped: 0, error: String(err) });
+      failed.push({ id: id, code: errCode_(err), error: friendlyError_(err) });
     }
   }
-  return { files: dedupe_(files), skipped: skipped, folders: folders };
+  return { files: out, failed: failed, pending: pending };
 }
 
-function collect_(folder, depth, files, skipped) {
-  var it = folder.getFiles();
-  while (it.hasNext()) {
-    var f = it.next(), nm = f.getName();
-    if (!isSpreadsheet_(f))      { skipped.push({ name: nm, folder: folder.getName(), reason: 'ไม่ใช่สเปรดชีต' }); continue; }
-    if (!isTrafficFile_(nm))     { skipped.push({ name: nm, folder: folder.getName(), reason: 'ชื่อไฟล์ไม่เข้าเกณฑ์' }); continue; }
-    files.push({ id: f.getId(), name: nm, folder: folder.getName(),
-                 updated: f.getLastUpdated().getTime(), size: f.getSize(),
-                 isSheet: f.getMimeType() === MimeType.GOOGLE_SHEETS });
-  }
-  if (depth &gt;= MAX_DEPTH) return;
-  var sub = folder.getFolders();
-  while (sub.hasNext()) {
-    var sf = sub.next();
-    // โฟลเดอร์ขึ้นต้นด้วย _ เป็นที่เก็บแคชของระบบอื่น ไม่ใช่ข้อมูลต้นทาง — ข้ามไปเลย
-    if (SKIP_FOLDER_RE.test(sf.getName())) continue;
-    collect_(sf, depth + 1, files, skipped);
-  }
+function metaOf_(file, folderName) {
+  return { id: file.getId(), name: file.getName(), folder: folderName,
+           updated: file.getLastUpdated().getTime(), size: file.getSize(),
+           isSheet: file.getMimeType() === MimeType.GOOGLE_SHEETS };
 }
 
-/** ไฟล์นี้อยู่ใต้โฟลเดอร์ที่อนุญาตหรือไม่ (ไล่ขึ้นไปหาแม่ไม่เกิน MAX_DEPTH ชั้น) */
+/** ไฟล์นี้อยู่ใต้โฟลเดอร์ที่อนุญาตหรือไม่ — จำผลไว้ 6 ชม. เพราะการไล่หาโฟลเดอร์แม่ช้า */
+function isAllowed_(file, allowed) {
+  var cache = CacheService.getScriptCache();
+  var ids = Object.keys(allowed).sort().join(',');
+  var key = 'al:' + file.getId() + ':' + hash_(ids);
+  var c = cache.get(key);
+  if (c === '1') return true;
+  if (c === '0') return false;
+  var ok = isUnderAllowedFolder_(file, allowed);
+  try { cache.put(key, ok ? '1' : '0', ok ? CACHE_SECS : 300); } catch (e) {}
+  return ok;
+}
+
 function isUnderAllowedFolder_(file, allowed) {
   var level = [file], depth = 0;
   while (level.length &amp;&amp; depth &lt;= MAX_DEPTH + 1) {
@@ -1707,61 +2221,197 @@ function isUnderAllowedFolder_(file, allowed) {
   return false;
 }
 
+// ------------------------------------------------------------ folder scanning
+function listCached_(folderIds, fresh) {
+  var cache = CacheService.getScriptCache();
+  var key = 'list:' + PARSER_VERSION + ':' + hash_(folderIds.join('|'));
+  if (!fresh) {
+    var hit = getChunked_(cache, key);
+    if (hit) { try { var o = JSON.parse(hit); o.cached = true; return o; } catch (e) {} }
+  }
+  var scan = scanFolders_(folderIds);
+  try { putChunked_(cache, key, JSON.stringify(scan), LIST_CACHE_SECS); } catch (e) {}
+  return scan;
+}
+
+function scanFolders_(ids) {
+  var files = [], skipped = [], folders = [];
+  for (var i = 0; i &lt; ids.length; i++) {
+    var fid = ids[i];
+    try {
+      var folder = DriveApp.getFolderById(fid);
+      var n0 = files.length, s0 = skipped.length;
+      collect_(folder, 0, files, skipped);
+      folders.push({ id: fid, name: folder.getName(),
+                     matched: files.length - n0, skipped: skipped.length - s0 });
+    } catch (err) {
+      folders.push({ id: fid, name: null, matched: 0, skipped: 0, error: friendlyError_(err) });
+    }
+  }
+  var d = dedupe_(files);
+  return { files: d.files, skipped: skipped.concat(d.dropped), folders: folders };
+}
+
+function collect_(folder, depth, files, skipped) {
+  var it = folder.getFiles();
+  while (it.hasNext()) {
+    var f = it.next(), nm = f.getName();
+    if (!isSpreadsheet_(f)) { skipped.push({ name: nm, folder: folder.getName(), reason: 'ไม่ใช่สเปรดชีต' }); continue; }
+    if (!isTrafficFile_(nm)) { skipped.push({ name: nm, folder: folder.getName(), reason: 'ชื่อไฟล์ไม่เข้าเกณฑ์' }); continue; }
+    var m = metaOf_(f, folder.getName());
+    files.push(m);
+  }
+  if (depth &gt;= MAX_DEPTH) return;
+  var sub = folder.getFolders();
+  while (sub.hasNext()) {
+    var sf = sub.next();
+    if (SKIP_FOLDER_RE.test(sf.getName())) continue;
+    collect_(sf, depth + 1, files, skipped);
+  }
+}
+
 function isSpreadsheet_(file) {
   var m = file.getMimeType();
-  return m === MimeType.GOOGLE_SHEETS || m === MimeType.MICROSOFT_EXCEL ||
-         /\.(xlsx|xls)$/i.test(file.getName());
+  return m === MimeType.GOOGLE_SHEETS || m === MimeType.MICROSOFT_EXCEL || /\.(xlsx|xls)$/i.test(file.getName());
 }
 
-/** ชื่อไฟล์ต้องสื่อถึงรายงานยอดลูกค้า+รถ และระบุเดือน/ปีได้ */
+/** ชื่อไฟล์ต้องสื่อถึงรายงานยอดลูกค้า+รถ และระบุปีได้ */
 function isTrafficFile_(name) {
   var n = String(name).replace(/\s+/g, ' ');
-  var topic = /ลูกค้า/.test(n) &amp;&amp; /รถ/.test(n);
-  var month = /(^|\s)(ม\.?ค|ก\.?พ|มี\.?ค|เม\.?ย|พ\.?ค|มิ\.?ย|ก\.?ค|ส\.?ค|ก\.?ย|ต\.?ค|พ\.?ย|ธ\.?ค)\.?(\s|$|\d)/.test(n) ||
-              /(มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม)/.test(n);
-  var year  = /\b(25\d{2}|\d{2})\b/.test(n);
-  return topic &amp;&amp; year &amp;&amp; (month || /เดือน/.test(n));
+  if (!(/ลูกค้า/.test(n) &amp;&amp; /รถ/.test(n))) return false;
+  if (/^__sbk_tmp_/.test(n)) return false;
+  var per = parsePeriod_(name);
+  return !!per.year &amp;&amp; (!!per.month || /เดือน/.test(n));
 }
 
+/**
+ * กันไฟล์ซ้ำ 2 ชั้น:
+ *   1) ชื่อเดียวกัน (เช่น .xlsx กับ Google Sheets ที่แปลงแล้ว) → ใช้ไฟล์ที่แก้ไขล่าสุด
+ *   2) คนละชื่อแต่เป็นเดือน/ปีเดียวกัน (เช่น "สำเนาของ ...") → ใช้ไฟล์ที่แก้ไขล่าสุด
+ *      ถ้าไม่กัน ยอดเดือนนั้นจะถูกนับซ้ำในรายงานรายปี และเมนูจะมีสองรายการชื่อเหมือนกัน
+ */
 function dedupe_(files) {
-  var by = {}, out = [];
+  var byName = {}, dropped = [];
   for (var i = 0; i &lt; files.length; i++) {
     var f = files[i];
     var k = String(f.name).replace(/\.(xlsx|xls)$/i, '').replace(/\s+/g, ' ').trim();
-    if (!by[k] || f.updated &gt; by[k].updated) by[k] = f;
+    if (!byName[k]) { byName[k] = f; continue; }
+    var keep = f.updated &gt; byName[k].updated ? f : byName[k], drop = keep === f ? byName[k] : f;
+    byName[k] = keep;
+    dropped.push({ name: drop.name, folder: drop.folder, reason: 'ชื่อซ้ำกับไฟล์ที่แก้ไขล่าสุด' });
   }
-  for (var k2 in by) if (by.hasOwnProperty(k2)) out.push(by[k2]);
-  out.sort(function (a, b) { return a.name &lt; b.name ? -1 : 1; });
+  var byPer = {}, rest = [];
+  for (var k2 in byName) {
+    if (!byName.hasOwnProperty(k2)) continue;
+    var g = byName[k2], per = parsePeriod_(g.name);
+    if (!per.month || !per.year) { rest.push(g); continue; }
+    var pk = per.year + '-' + per.month;
+    if (!byPer[pk]) { byPer[pk] = g; continue; }
+    var keep2 = g.updated &gt; byPer[pk].updated ? g : byPer[pk], drop2 = keep2 === g ? byPer[pk] : g;
+    byPer[pk] = keep2;
+    dropped.push({ name: drop2.name, folder: drop2.folder,
+                   reason: 'เป็นเดือน ' + per.label + ' ซ้ำกับ "' + keep2.name + '" — ใช้ไฟล์ที่แก้ไขล่าสุด' });
+  }
+  for (var k3 in byPer) if (byPer.hasOwnProperty(k3)) rest.push(byPer[k3]);
+  rest.sort(function (a, b) { return a.name &lt; b.name ? -1 : (a.name &gt; b.name ? 1 : 0); });
+  return { files: rest, dropped: dropped };
+}
+
+// --------------------------------------------------------------- caching
+/** อ่านผลสรุปจากแคช: CacheService (เร็วสุด) → ไฟล์ใน Drive (ถาวร) */
+function readCached_(meta) {
+  var cache = CacheService.getScriptCache();
+  var key = ckey_(meta);
+  var hit = getChunked_(cache, key);
+  if (hit) {
+    try { var o = JSON.parse(hit); o.cached = 'memory'; return o; } catch (e) {}
+  }
+  var ix = storeIndex_()[meta.id];
+  if (!ix || ix.u !== meta.updated || ix.p !== PARSER_VERSION) return null;
+  try {
+    var txt = DriveApp.getFileById(ix.f).getBlob().getDataAsString();
+    var o2 = JSON.parse(txt);
+    // ตรวจซ้ำในเนื้อไฟล์ เผื่อดัชนีกับไฟล์ไม่ตรงกัน (เช่นถูกเขียนทับกลางทาง)
+    if (o2.id !== meta.id || o2.updated !== meta.updated || o2.parser !== PARSER_VERSION) return null;
+    try { putChunked_(cache, key, txt, CACHE_SECS); } catch (e) {}
+    o2.cached = 'drive';
+    return o2;
+  } catch (e2) {
+    return null;          // แคชเสียหรือถูกลบ → อ่านใหม่จากชีต
+  }
+}
+
+function writeCached_(meta, res) {
+  var txt = JSON.stringify(res);
+  try { putChunked_(CacheService.getScriptCache(), ckey_(meta), txt, CACHE_SECS); } catch (e) {}
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return;       // ไม่ได้คิว ก็แค่ไม่เขียนแคชถาวรรอบนี้
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var ix = storeIndex_()[meta.id];
+    var file = null;
+    if (ix &amp;&amp; ix.f) { try { file = DriveApp.getFileById(ix.f); if (file.isTrashed()) file = null; } catch (e) { file = null; } }
+    if (file) file.setContent(txt);
+    else file = storeFolder_().createFile(meta.id + '.json', txt, MimeType.PLAIN_TEXT);
+    props.setProperty('S:' + meta.id, JSON.stringify({ u: meta.updated, p: PARSER_VERSION, f: file.getId() }));
+  } catch (e2) {
+    // แคชถาวรเขียนไม่ได้ ไม่ทำให้ผลลัพธ์ผิด แค่ช้าลงรอบหน้า
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function storeIndex_() {
+  var all = PropertiesService.getScriptProperties().getProperties ?
+    PropertiesService.getScriptProperties().getProperties() : null;
+  var out = {};
+  if (all) {
+    for (var k in all) {
+      if (!all.hasOwnProperty(k) || k.indexOf('S:') !== 0) continue;
+      try { out[k.slice(2)] = JSON.parse(all[k]); } catch (e) {}
+    }
+  }
   return out;
 }
 
+function storeFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('storeFolderId');
+  if (id) { try { var f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  var root = DriveApp.getRootFolder();
+  var it = root.getFoldersByName(STORE_FOLDER_NAME);
+  var folder = it.hasNext() ? it.next() : root.createFolder(STORE_FOLDER_NAME);
+  props.setProperty('storeFolderId', folder.getId());
+  return folder;
+}
+
+function ckey_(meta) { return 'sum:' + PARSER_VERSION + ':' + meta.id + ':' + meta.updated; }
+
 // --------------------------------------------------------------- summarizing
 /**
- * สรุป 1 ไฟล์ (1 เดือน) → อ็อบเจกต์เล็ก ๆ
- * แคชด้วยคีย์ที่ผูกกับเวลาแก้ไขไฟล์ ถ้าไฟล์ถูกแก้ แคชจะไม่ชนกันเอง
+ * สรุป 1 ไฟล์ (1 เดือน) → อ็อบเจกต์เล็ก ๆ แล้วเก็บแคชทั้งสองชั้น
  */
-function summarizeFile_(meta, nocache) {
-  var cache = CacheService.getScriptCache();
-  var key   = 'sbk50:' + meta.id + ':' + meta.updated;
-  if (!nocache) {
-    var hit = getChunked_(cache, key);
-    if (hit) { var o = JSON.parse(hit); o.cached = true; return o; }
+function summarizeFile_(meta) {
+  var conv = null;
+  try {
+    var ssId = meta.id;
+    if (!meta.isSheet) { conv = convertXlsx_(meta); ssId = conv; }
+    var sheets = readAllSheets_(ssId);        // [{name, values}]
+    var res = buildSummary_(meta, sheets);
+    writeCached_(meta, res);
+    res.cached = false;
+    return res;
+  } finally {
+    /* ลบไฟล์ชั่วคราวจากการแปลง .xlsx เสมอ แม้อ่านพังกลางทาง (อยู่ใน finally)
+       เวอร์ชันก่อนลบเฉพาะกรณีสำเร็จ ไฟล์ที่พังจึงค้างอยู่ในไดรฟ์ */
+    if (conv) { try { DriveApp.getFileById(conv).setTrashed(true); } catch (e) {} }
   }
+}
 
-  var conv = null, ss;
-  if (meta.isSheet) {
-    ss = SpreadsheetApp.openById(meta.id);
-  } else {
-    conv = openXlsxAsSheet_(meta);     // คืน {ss, tmpId} — ต้องลบ tmpId ทิ้งเสมอ
-    ss = conv.ss;
-  }
-  var sheets = ss.getSheets();
+/** สร้างผลสรุปจากค่าของทุกชีต — แยกจากการอ่านไฟล์ เพื่อทดสอบได้ตรง ๆ */
+function buildSummary_(meta, sheets) {
   var period = parsePeriod_(meta.name);
-
-  var raw = [], sheetErrors = [], notes = [];
-  /* รวมรายชื่อประตูจาก "ทุกชีต" ไม่ใช่ชีตแรกชีตเดียว
-     ตลอด 5 ปีมีประตูเปิดใหม่/ปิดไป ถ้ายึดชีตแรกแล้วรวมยอดตาม "ลำดับแถว"
-     ยอดของประตู A ในเดือนหนึ่งจะไปบวกกับประตู B ในอีกเดือนหนึ่งโดยไม่มีใครรู้ */
+  var raw = [], sheetErrors = [], notes = [], dayIssues = [], skippedSheets = [];
   var gateIdx = {}, gates = [];
   function gateSlot_(name) {
     if (gateIdx[name] === undefined) { gateIdx[name] = gates.length; gates.push(name); }
@@ -1770,65 +2420,52 @@ function summarizeFile_(meta, nocache) {
 
   for (var i = 0; i &lt; sheets.length; i++) {
     try {
-      var r = summarizeSheet_(sheets[i], period);
+      var r = summarizeSheet_(sheets[i].name, sheets[i].values, period);
+      if (r &amp;&amp; r.skip) { skippedSheets.push(sheets[i].name + ' (' + r.skip + ')'); continue; }
       if (r) raw.push(r);
     } catch (err) {
-      sheetErrors.push({ sheet: sheets[i].getName(), error: String(err) });
+      sheetErrors.push({ sheet: sheets[i].name, error: String(err &amp;&amp; err.message || err) });
     }
   }
-
-  // ลงทะเบียนชื่อประตูทั้งหมดก่อน แล้วค่อยจัดยอดให้ตรงช่อง
+  // ลงทะเบียนชื่อประตูทั้งหมดก่อน แล้วค่อยจัดยอดให้ตรงช่อง (จับคู่ตามชื่อ ไม่ใช่ลำดับแถว)
   for (var g1 = 0; g1 &lt; raw.length; g1++) {
-    var L = raw[g1].labelsIn || [];
-    for (var g2 = 0; g2 &lt; L.length; g2++) gateSlot_(L[g2]);
-    var L2 = raw[g1].labelsOut || [];
-    for (var g3 = 0; g3 &lt; L2.length; g3++) gateSlot_(L2[g3]);
+    var L = raw[g1].labelsIn || [];  for (var g2 = 0; g2 &lt; L.length; g2++) gateSlot_(L[g2]);
+    var L2 = raw[g1].labelsOut || []; for (var g3 = 0; g3 &lt; L2.length; g3++) gateSlot_(L2[g3]);
   }
 
-  var days = [], seen = {}, emptyDays = [];
+  var dim = (period.year &amp;&amp; period.month) ? new Date(period.year - 543, period.month, 0).getDate() : 31;
+  var days = [], seen = {}, emptyDays = [], fallbackDays = [], dupDays = [];
   for (var k = 0; k &lt; raw.length; k++) {
     var d = raw[k].day;
-
-    /* วันที่ไม่มีข้อมูลเลย (ชีตเปล่าที่เตรียมไว้ล่วงหน้า) ต้องไม่ถูกนับเป็น 1 วัน
-       ไม่งั้นตัวหารของค่าเฉลี่ยจะเกินจริง แล้วค่าเฉลี่ยต่อวันจะต่ำกว่าความเป็นจริง */
-    if (!d.cIn &amp;&amp; !d.cOut &amp;&amp; !d.vIn24 &amp;&amp; !d.vOut24 &amp;&amp; !d.mc &amp;&amp; !d.dlv) {
-      emptyDays.push(d.d);
-      continue;
-    }
-    // วันซ้ำ (ชีตชื่อซ้ำ) — เก็บอันหลังสุด แล้วแจ้งไว้
+    if (!d.cIn &amp;&amp; !d.cOut &amp;&amp; !d.vIn24 &amp;&amp; !d.vOut24 &amp;&amp; !d.mc &amp;&amp; !d.dlv) { emptyDays.push(d.d); continue; }
+    if (raw[k].fallback.length) fallbackDays.push(d.d);
+    for (var q = 0; q &lt; raw[k].issues.length; q++) dayIssues.push({ d: d.d, msg: raw[k].issues[q] });
+    if (d.d &gt; dim) notes.push('ชีต "' + raw[k].sheet + '" เป็นวันที่ ' + d.d + ' ซึ่งไม่มีในเดือนนี้');
     if (seen[d.d] !== undefined) {
-      notes.push('วันที่ ' + d.d + ' มีมากกว่า 1 ชีต — ใช้ชีตล่าสุด');
+      dupDays.push(d.d);
       days[seen[d.d]] = alignGates_(d, raw[k], gateIdx, gates.length);
       continue;
     }
     seen[d.d] = days.length;
     days.push(alignGates_(d, raw[k], gateIdx, gates.length));
   }
-  if (emptyDays.length) notes.push('ข้ามวันที่ไม่มีข้อมูล ' + emptyDays.length + ' วัน (' + emptyDays.join(',') + ')');
+  if (dupDays.length) notes.push('วันที่ ' + dupDays.join(',') + ' มีมากกว่า 1 ชีต — ใช้ชีตที่อยู่หลังสุด');
+  if (emptyDays.length) notes.push('ข้ามวันที่ยังไม่มีข้อมูล ' + emptyDays.length + ' วัน');
+  if (fallbackDays.length) notes.push('ช่องสรุปยอดว่าง ใช้ผลรวมรายชั่วโมงแทน ' + fallbackDays.length + ' วัน (' + fallbackDays.join(',') + ')');
+  if (skippedSheets.length) notes.push('ข้ามชีตที่ไม่ใช่ข้อมูลรายวัน: ' + skippedSheets.slice(0, 5).join(', '));
   days.sort(function (a, b) { return a.d - b.d; });
 
-  var res = {
+  return {
     id: meta.id, name: meta.name, folder: meta.folder, updated: meta.updated,
     month: period.month, year: period.year, label: period.label,
-    gates: gates, days: days, sheetErrors: sheetErrors, notes: notes, cached: false
+    parser: PARSER_VERSION, builtAt: Date.now(),
+    gates: gates, days: days, sheetErrors: sheetErrors, notes: notes,
+    dayIssues: dayIssues.slice(0, 60), emptyDays: emptyDays, cached: false
   };
-  try { putChunked_(cache, key, JSON.stringify(res)); } catch (e) {}
-
-  /* ลบไฟล์ชั่วคราวที่เกิดจากการแปลง .xlsx ทุกครั้ง
-     เวอร์ชันก่อนสร้างแล้วไม่ลบ — เปิดแอปวันละไม่กี่ครั้งก็ถมไดรฟ์เต็มได้ */
-  if (conv &amp;&amp; conv.tmpId) {
-    try { DriveApp.getFileById(conv.tmpId).setTrashed(true); } catch (e) {}
-  }
-  return res;
 }
 
-/**
- * จัดยอดรายประตูของ 1 วัน ให้ตรงช่องตาม "ชื่อประตู" ในสารบบกลางของไฟล์
- * ประตูที่วันนั้นไม่มี จะได้ 0 — ฝั่งเว็บจึงบวกตามลำดับช่องได้อย่างปลอดภัย
- */
 function alignGates_(day, r, gateIdx, n) {
-  var gi = [], go = [], i;
-  for (i = 0; i &lt; n; i++) { gi.push(0); go.push(0); }
+  var gi = zeros_(n), go = zeros_(n), i;
   var Li = r.labelsIn || [], Vi = day.gIn || [];
   for (i = 0; i &lt; Li.length; i++) { var p1 = gateIdx[Li[i]]; if (p1 !== undefined) gi[p1] += (Vi[i] || 0); }
   var Lo = r.labelsOut || [], Vo = day.gOut || [];
@@ -1837,216 +2474,338 @@ function alignGates_(day, r, gateIdx, n) {
   return day;
 }
 
+/** อ่านค่าทุกชีตของสเปรดชีต: ใช้ Sheets API คำขอเดียวถ้ามี ไม่งั้นถอยไปอ่านทีละชีต */
+function readAllSheets_(ssId) {
+  if (typeof Sheets !== 'undefined' &amp;&amp; Sheets.Spreadsheets &amp;&amp; Sheets.Spreadsheets.Values) {
+    try {
+      var info = Sheets.Spreadsheets.get(ssId, { fields: 'sheets.properties.title' });
+      var names = (info.sheets || []).map(function (s) { return s.properties.title; });
+      if (!names.length) return [];
+      var ranges = names.map(function (n) { return "'" + String(n).replace(/'/g, "''") + "'"; });
+      var resp = Sheets.Spreadsheets.Values.batchGet(ssId, {
+        ranges: ranges, valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER'
+      });
+      var vr = resp.valueRanges || [];
+      if (vr.length === names.length) {
+        return names.map(function (n, i) { return { name: n, values: vr[i].values || [] }; });
+      }
+    } catch (e) {
+      // บริการ Sheets API มีปัญหา (โควตา/สิทธิ์) — ถอยไปวิธีปกติ ไม่ให้ทั้งไฟล์พัง
+    }
+  }
+  var ss = SpreadsheetApp.openById(ssId);
+  return ss.getSheets().map(function (sh) {
+    return { name: sh.getName(), values: sh.getDataRange().getValues() };
+  });
+}
+
 /**
- * ไฟล์ .xlsx แท้: ต้องแปลงเป็น Google Sheets ชั่วคราวก่อนจึงอ่านค่าได้
- * ต้องเปิด "Drive API" ใน Services ของโปรเจกต์ Apps Script ก่อน ไม่งั้น Drive จะ undefined
- * — ข้อความ error ปกติจะเป็น "Drive is not defined" ซึ่งเดาสาเหตุไม่ออก จึงดักไว้ให้ชัด
+ * แปลง .xlsx เป็น Google Sheets ชั่วคราว (รองรับทั้ง Drive API v2 และ v3)
+ * โปรเจกต์ Apps Script ที่สร้างหลังปลายปี 2566 ได้ Drive API v3 เป็นค่าเริ่มต้น
+ * ซึ่งไม่มีคำสั่ง Files.insert — เวอร์ชันก่อนจึงอ่านไฟล์ .xlsx ไม่ได้เลย
  */
-function openXlsxAsSheet_(meta) {
+function convertXlsx_(meta) {
   if (typeof Drive === 'undefined' || !Drive.Files) {
-    throw new Error('ไฟล์ "' + meta.name + '" เป็น .xlsx ซึ่งต้องเปิดบริการ Drive API ก่อน ' +
-      '(ในตัวแก้ไข Apps Script: Services → + → Drive API → Add) ' +
-      'หรือเปลี่ยนไฟล์นี้เป็น Google Sheets แทน');
+    throw new Error('ไฟล์ "' + meta.name + '" เป็น .xlsx ต้องเปิดบริการ Drive API ก่อน ' +
+      '(ในตัวแก้ไข Apps Script: Services → + → Drive API → Add) หรือแปลงไฟล์นี้เป็น Google Sheets');
   }
   var blob = DriveApp.getFileById(meta.id).getBlob();
-  var tmp  = Drive.Files.insert(
-    { title: '__sbk_tmp_' + meta.id + '_' + Date.now(), mimeType: MimeType.GOOGLE_SHEETS },
-    blob, { convert: true });
-  return { ss: SpreadsheetApp.openById(tmp.id), tmpId: tmp.id };
+  var title = TMP_PREFIX + meta.id + '_' + Date.now();
+  var made;
+  if (typeof Drive.Files.create === 'function') {
+    made = Drive.Files.create({ name: title, mimeType: MimeType.GOOGLE_SHEETS }, blob);        // v3
+  } else if (typeof Drive.Files.insert === 'function') {
+    made = Drive.Files.insert({ title: title, mimeType: MimeType.GOOGLE_SHEETS }, blob, { convert: true }); // v2
+  } else {
+    throw new Error('บริการ Drive API ที่เปิดไว้ไม่รองรับการแปลงไฟล์');
+  }
+  if (!made || !made.id) throw new Error('แปลงไฟล์ "' + meta.name + '" ไม่สำเร็จ');
+  return made.id;
 }
 
-/** สรุป 1 ชีต = 1 วัน  (คืน null ถ้าชีตนี้ไม่ใช่ตารางข้อมูลรายวัน) */
-function summarizeSheet_(sh, period) {
-  var v = sh.getDataRange().getValues();       // อ่านทีเดียวจบ — เร็วกว่าอ่านทีละเซลล์มาก
-  if (!v || v.length &lt; 40) return null;
+function driveApiVersion_() {
+  if (typeof Drive === 'undefined' || !Drive.Files) return 0;
+  if (typeof Drive.Files.create === 'function') return 3;
+  if (typeof Drive.Files.insert === 'function') return 2;
+  return 0;
+}
 
-  var idx = indexLabels_(v);
-  if (idx[LBL.custIn] == null) return null;    // ไม่มีบล็อกสรุป = ไม่ใช่ชีตข้อมูล
+/**
+ * สรุป 1 ชีต = 1 วัน
+ * คืน null = ชีตเปล่า/ไม่เกี่ยวข้อง, {skip:เหตุผล} = มีป้ายข้อมูลแต่ระบุวันที่ไม่ได้
+ */
+function summarizeSheet_(name, v, period) {
+  if (!v || !v.length) return null;
+  var labelCol = findLabelCol_(v);
+  if (labelCol &lt; 0) return null;
+  var idx = indexLabels_(v, labelCol);
+  if (idx.custIn == null) return null;              // ไม่มีบล็อกสรุป = ไม่ใช่ชีตข้อมูล
 
-  var dayNo = parseDayNo_(sh.getName(), v);
-  if (!dayNo) return null;
+  var dayNo = parseDayNo_(name, v);
+  if (!dayNo) return { skip: 'ระบุวันที่จากชื่อชีตไม่ได้' };
 
-  /* --- หาหัวตารางรายชั่วโมงทั้ง 4 ตารางในชีต ---------------------------
-     ห้ามค้นด้วยข้อความ "10.00 น." เฉย ๆ เพราะตารางรถยนต์ (01.00–24.00 น.)
-     ก็มีคอลัมน์ 10.00 น. อยู่กลางตารางด้วย จะจับผิดตารางทันที
-     จึงยึดจากแถวหัวตาราง (คอลัมน์ B = "จุดประตู") แล้วนับจำนวนช่องชั่วโมง:
-     15 ช่อง = ตารางลูกค้า, 24 ช่อง = ตารางยานพาหนะ
-     ลำดับในไฟล์คือ ลูกค้าเข้า → รถเข้า → ลูกค้าออก → รถออก */
-  var heads = findTableHeaders_(v);
-  var custHeads = [], vehHeads = [];
-  for (var hi = 0; hi &lt; heads.length; hi++) {
-    (heads[hi].nHours &gt;= 20 ? vehHeads : custHeads).push(heads[hi]);
-  }
+  /* หาหัวตารางรายชั่วโมงทั้งหมด แล้วแยกเป็น 4 ตารางด้วยตำแหน่ง ไม่ใช่ลำดับที่เจอ
+     • ตารางลูกค้า = ชั่วโมงเริ่ม 10.00 (ไม่มีชั่วโมงก่อน 10)  • ตารางยานพาหนะ = มีชั่วโมง 01.00–09.00
+     • ฝั่ง "เข้า" = อยู่เหนือแถว "ยอดลูกค้าเข้าใช้บริการ"  • ฝั่ง "ออก" = อยู่ใต้แถวนั้น */
+  var heads = findTableHeaders_(v, labelCol);
+  var split = idx.custIn;
+  var pick = function (veh, out) {
+    for (var i = 0; i &lt; heads.length; i++) {
+      var h = heads[i];
+      if (h.vehicle === veh &amp;&amp; (out ? h.row &gt; split : h.row &lt; split)) return h;
+    }
+    return null;
+  };
+  var issues = [];
+  var cIn = readHourBlock_(v, pick(false, false), labelCol, 10, 15, issues);
+  var vIn = readHourBlock_(v, pick(true, false), labelCol, 1, 24, issues);
+  var cOut = readHourBlock_(v, pick(false, true), labelCol, 10, 15, issues);
+  var vOut = readHourBlock_(v, pick(true, true), labelCol, 1, 24, issues);
 
-  var custInBlk  = custHeads.length &gt; 0 ? readHourBlock_(v, custHeads[0], 15) : emptyBlock_(15);
-  var vehInBlk   = vehHeads.length  &gt; 0 ? readHourBlock_(v, vehHeads[0],  24) : emptyBlock_(24);
-  var custOutBlk = custHeads.length &gt; 1 ? readHourBlock_(v, custHeads[1], 15) : emptyBlock_(15);
-  var vehOutBlk  = vehHeads.length  &gt; 1 ? readHourBlock_(v, vehHeads[1],  24) : emptyBlock_(24);
-
-  var lv = function (label) { var r = idx[label]; return r == null ? 0 : rowValue_(v, r); };
-
+  var lv = function (key) { var r = idx[key]; return r == null ? null : rowValue_(v, r, labelCol); };
   var day = {
     d: dayNo,
-    cIn  : lv(LBL.custIn),
-    cOut : lv(LBL.custOut),
-    vIn24: lv(LBL.carIn24),
-    vIn  : lv(LBL.carIn1022),
-    vOut24: lv(LBL.carOut24),
-    vOut : lv(LBL.carOut1022),
-    mc   : lv(LBL.mc),
-    taxi : lv(LBL.taxi),
-    dlv  : lv(LBL.dlv),
-    cInH : custInBlk.hours,  cOutH: custOutBlk.hours,
-    vInH : vehInBlk.hours,   vOutH: vehOutBlk.hours,
-    gIn  : custInBlk.rows,   gOut : custOutBlk.rows
+    cIn: lv('custIn'), cOut: lv('custOut'),
+    vIn24: lv('carIn24'), vIn: lv('carIn1022'),
+    vOut24: lv('carOut24'), vOut: lv('carOut1022'),
+    mc: lv('mc'), taxi: lv('taxi'), dlv: lv('dlv'),
+    cInH: cIn.hours, cOutH: cOut.hours, vInH: vIn.hours, vOutH: vOut.hours,
+    gIn: cIn.rows, gOut: cOut.rows
   };
+  // ถ้าช่องสรุปว่าง ให้ถอยไปใช้ผลรวมรายชั่วโมงแทน และจดไว้ว่าวันไหนใช้ค่าแทน
+  var fallback = [];
+  var fb = function (key, hours) {
+    if (day[key] == null || day[key] === 0) {
+      var s = sum_(hours);
+      if (s &gt; 0) { day[key] = s; fallback.push(key); }
+      else day[key] = 0;
+    }
+  };
+  fb('cIn', day.cInH); fb('cOut', day.cOutH); fb('vIn24', day.vInH); fb('vOut24', day.vOutH);
+  ['vIn', 'vOut', 'mc', 'taxi', 'dlv'].forEach(function (k) { if (day[k] == null) day[k] = 0; });
 
-  // ถ้าบล็อกสรุปว่าง ให้ถอยไปใช้ผลรวมรายชั่วโมงแทน (กันข้อมูลหายเงียบ ๆ)
-  if (!day.cIn)   day.cIn   = sum_(day.cInH);
-  if (!day.cOut)  day.cOut  = sum_(day.cOutH);
-  if (!day.vIn24) day.vIn24 = sum_(day.vInH);
-  if (!day.vOut24) day.vOut24 = sum_(day.vOutH);
+  /* ตรวจยอดสรุปเทียบผลรวมจากตาราง (ยอมรับต่างได้ 0.5%) — ตัวเลขที่ไม่ตรงกันในวันเดียวกัน
+     มักเกิดจากสูตรในช่องสรุปอ้างช่วงเซลล์ไม่ครบ ซึ่งมองจากหน้าจอไม่เห็น */
+  var chk = function (label, summary, table) {
+    if (summary &gt; 0 &amp;&amp; table &gt; 0 &amp;&amp; Math.abs(summary - table) / summary &gt; 0.005) {
+      issues.push(label + ' ช่องสรุป ' + summary + ' ≠ ผลรวมตาราง ' + table);
+    }
+  };
+  if (fallback.indexOf('cIn') &lt; 0) chk('ลูกค้าเข้า', day.cIn, sum_(day.cInH));
+  if (fallback.indexOf('cOut') &lt; 0) chk('ลูกค้าออก', day.cOut, sum_(day.cOutH));
+  if (fallback.indexOf('vIn24') &lt; 0) chk('รถยนต์เข้า', day.vIn24, sum_(day.vInH));
+  if (fallback.indexOf('vOut24') &lt; 0) chk('รถยนต์ออก', day.vOut24, sum_(day.vOutH));
+  if (period.month &amp;&amp; dayNo &gt; 31) issues.push('เลขวันเกิน 31');
 
-  return { day: day, labelsIn: custInBlk.labels, labelsOut: custOutBlk.labels };
+  return { day: day, sheet: name, labelsIn: cIn.labels, labelsOut: cOut.labels, fallback: fallback, issues: issues };
 }
 
-/** ทำดัชนี: ป้ายข้อความในคอลัมน์ B → เลขแถว (0-based) */
-function indexLabels_(v) {
-  var idx = {};
+/** คอลัมน์ที่มีป้าย "ยอดลูกค้าเข้าใช้บริการ" หรือ "จุดประตู" (A–D) */
+function findLabelCol_(v) {
+  var want = norm_(LBL.custIn);
   for (var r = 0; r &lt; v.length; r++) {
-    var c = v[r][1];
-    if (c == null) continue;
-    var s = String(c).replace(/\s+/g, ' ').trim();
-    for (var k in LBL) {
-      if (!LBL.hasOwnProperty(k)) continue;
-      var want = LBL[k].replace(/\s+/g, ' ');
-      if (idx[LBL[k]] == null &amp;&amp; s.indexOf(want) === 0) idx[LBL[k]] = r;
+    var row = v[r] || [];
+    for (var c = 0; c &lt; Math.min(LABEL_COLS, row.length); c++) {
+      var s = norm_(row[c]);
+      if (s &amp;&amp; s.indexOf(want) === 0) return c;
+    }
+  }
+  return -1;
+}
+
+/** ดัชนี: คีย์ป้าย → เลขแถว (0-based) จากคอลัมน์ป้าย */
+function indexLabels_(v, col) {
+  var idx = {}, keys = Object.keys(LBL);
+  var wants = keys.map(function (k) { return norm_(LBL[k]); });
+  for (var r = 0; r &lt; v.length; r++) {
+    var s = norm_((v[r] || [])[col]);
+    if (!s) continue;
+    for (var i = 0; i &lt; keys.length; i++) {
+      if (idx[keys[i]] == null &amp;&amp; s.indexOf(wants[i]) === 0) idx[keys[i]] = r;
     }
   }
   return idx;
 }
 
-/** ค่าตัวเลขตัวแรกที่เจอในแถวสรุป (ไฟล์จริงวางไว้คอลัมน์ D แต่ไม่ยึดตายตัว) */
-function rowValue_(v, r) {
-  for (var c = 2; c &lt; v[r].length; c++) {
-    var n = toNum_(v[r][c]);
+/** ค่าตัวเลขตัวแรกทางขวาของป้าย ภายใน 5 คอลัมน์ (ไฟล์จริงอยู่ห่าง 2 คอลัมน์) */
+function rowValue_(v, r, col) {
+  var row = v[r] || [];
+  for (var c = col + 1; c &lt; Math.min(row.length, col + 6); c++) {
+    var n = toNum_(row[c]);
     if (n !== null) return n;
   }
-  return 0;
+  return null;
+}
+
+/** ป้ายเวลาในหัวตาราง → ชั่วโมง 1–24 (รับทั้ง "10.00 น.", "10:00", เวลาแบบตัวเลข และ Date) */
+function hourOf_(x) {
+  if (x === null || x === undefined || x === '') return 0;
+  if (Object.prototype.toString.call(x) === '[object Date]') { var h = x.getHours(); return h === 0 ? 24 : h; }
+  if (typeof x === 'number') {
+    if (x &gt; 0 &amp;&amp; x &lt; 1) { var hh = Math.round(x * 24); return hh === 0 ? 24 : hh; }
+    return 0;
+  }
+  var s = String(x).replace(/\s+/g, '');
+  var m = /^(\d{1,2})[.:]00(น\.?)?$/.exec(s);
+  if (!m) return 0;
+  var n = parseInt(m[1], 10);
+  if (n === 0) n = 24;
+  return (n &gt;= 1 &amp;&amp; n &lt;= 24) ? n : 0;
 }
 
 /**
- * หาแถวหัวตารางทั้งหมดในชีต (แถวที่คอลัมน์ B เขียนว่า "จุดประตู")
- * แล้วนับว่าหัวตารางนั้นมีคอลัมน์ชั่วโมงกี่ช่อง เพื่อแยกว่าเป็นตารางลูกค้าหรือยานพาหนะ
- * คืน [{row, col, nHours}] เรียงตามลำดับที่ปรากฏในไฟล์
+ * หัวตาราง = แถวที่คอลัมน์ป้ายเขียนว่า "จุดประตู"
+ * คืน [{row, cols:[{c, hour}], vehicle}] — จำคอลัมน์ของแต่ละชั่วโมงตามป้ายจริง
  */
-function findTableHeaders_(v) {
+function findTableHeaders_(v, labelCol) {
   var heads = [];
   for (var r = 0; r &lt; v.length; r++) {
-    var b = v[r][1];
-    if (b == null) continue;
-    if (String(b).replace(/\s+/g, ' ').trim().indexOf('จุดประตู') !== 0) continue;
-
-    // ไล่นับคอลัมน์ที่เป็นเวลา (เช่น "10.00 น.") ถัดจากคอลัมน์ B ไปทางขวา
-    var start = -1, n = 0;
-    for (var c = 2; c &lt; v[r].length; c++) {
-      var s = String(v[r][c] == null ? '' : v[r][c]).replace(/\s+/g, '');
-      if (/^\d{1,2}\.\d{2}น\.?$/.test(s)) { if (start &lt; 0) start = c; n++; }
-      else if (start &gt;= 0) break;                 // พ้นช่วงเวลาแล้ว (ปกติเจอ "รวม")
+    var row = v[r] || [];
+    if (norm_(row[labelCol]).indexOf(HEAD_ROW) !== 0) continue;
+    var cols = [], started = false, minH = 99;
+    for (var c = labelCol + 1; c &lt; row.length; c++) {
+      var h = hourOf_(row[c]);
+      if (h) { cols.push({ c: c, hour: h }); started = true; if (h &lt; minH) minH = h; }
+      else if (started) break;                    // พ้นช่วงเวลาแล้ว (ปกติเจอ "รวม")
     }
-    if (start &gt;= 0 &amp;&amp; n &gt; 0) heads.push({ row: r, col: start, nHours: n });
+    if (cols.length) heads.push({ row: r, cols: cols, vehicle: minH &lt; 10 || cols.length &gt;= 20 });
   }
   return heads;
 }
 
 /**
- * อ่านบล็อกตารางรายชั่วโมงใต้หัวตาราง
- * คืน: hours[] ผลรวมรายชั่วโมง, rows[] ผลรวมรายแถว(ประตู/เลน), labels[] ชื่อแถว
+ * อ่านตารางรายชั่วโมงใต้หัวตาราง
+ * วางค่าแต่ละคอลัมน์ลงช่องตาม "ป้ายชั่วโมง" (first = ชั่วโมงของช่องแรก, n = จำนวนช่อง)
  * หยุดเมื่อเจอแถว "รวม" หรือแถวว่าง
  */
-function readHourBlock_(v, hdr, nHours) {
-  var hours = zeros_(nHours), rows = [], labels = [];
-  for (var r = hdr.row + 1; r &lt; v.length; r++) {
-    var nameCell = v[r][1];
-    var nm = nameCell == null ? '' : String(nameCell).replace(/\s+/g, ' ').trim();
-    if (nm === LBL.sumRow) break;                 // ถึงแถว "รวม" = จบบล็อก
-    if (nm === '' &amp;&amp; allBlank_(v[r], hdr.col, nHours)) break;
-    if (nm === '' ) continue;
-    if (nm.indexOf(LBL.delivery) === 0) continue; // แถวเดลิเวอรี่นับแยก ไม่รวมกับประตู
+function readHourBlock_(v, hdr, labelCol, first, n, issues) {
+  var hours = zeros_(n), rows = [], labels = [];
+  if (!hdr) return { hours: hours, rows: rows, labels: labels };
+  var bad = 0;
+  for (var i = 0; i &lt; hdr.cols.length; i++) {
+    var slot = hdr.cols[i].hour - first;
+    if (slot &lt; 0 || slot &gt;= n) bad++;
+  }
+  if (bad) issues.push('หัวตารางมีชั่วโมงนอกช่วง ' + bad + ' ช่อง (ไม่ได้นำมานับ)');
 
+  for (var r = hdr.row + 1; r &lt; v.length; r++) {
+    var row = v[r] || [];
+    var nm = norm_(row[labelCol]);
+    if (nm === SUM_ROW) break;
+    if (nm.indexOf(HEAD_ROW) === 0) break;               // ชนหัวตารางถัดไป
+    var any = false;
+    for (var j = 0; j &lt; hdr.cols.length; j++) if (toNum_(row[hdr.cols[j].c]) !== null) { any = true; break; }
+    if (nm === '' &amp;&amp; !any) break;
+    if (nm === '') continue;
+    if (nm.indexOf(DLV_ROW) === 0) continue;             // แถวเดลิเวอรี่นับแยก
     var tot = 0;
-    for (var h = 0; h &lt; nHours; h++) {
-      var n = toNum_(v[r][hdr.col + h]);
-      if (n !== null) { hours[h] += n; tot += n; }
+    for (var k = 0; k &lt; hdr.cols.length; k++) {
+      var s2 = hdr.cols[k].hour - first;
+      if (s2 &lt; 0 || s2 &gt;= n) continue;
+      var x = toNum_(row[hdr.cols[k].c]);
+      if (x !== null) { hours[s2] += x; tot += x; }
     }
     rows.push(tot); labels.push(nm);
   }
   return { hours: hours, rows: rows, labels: labels };
 }
 
-function emptyBlock_(n) { return { hours: zeros_(n), rows: [], labels: [] }; }
-
-/** เลขวันจากชื่อชีต เช่น "1  พ.ค.  68" → 1 ; สำรองด้วยหัวเรื่อง B1 */
+/** เลขวันจากชื่อชีต เช่น "1  พ.ค.  68" → 1 ; สำรองด้วยหัวเรื่อง "วันที่ N" ในแถวบน ๆ */
 function parseDayNo_(sheetName, v) {
-  var m = String(sheetName).trim().match(/^(\d{1,2})/);
-  if (m) return parseInt(m[1], 10);
-  var title = String(v[0] &amp;&amp; v[0][1] ? v[0][1] : '');
-  var m2 = title.match(/วันที่\s*(\d{1,2})/);
-  return m2 ? parseInt(m2[1], 10) : 0;
+  var s = String(sheetName).trim();
+  var m = /^(\d{1,2})(?!\d)/.exec(s);
+  if (m) { var d = parseInt(m[1], 10); if (d &gt;= 1 &amp;&amp; d &lt;= 31) return d; }
+  for (var r = 0; r &lt; Math.min(3, v.length); r++) {
+    var row = v[r] || [];
+    for (var c = 0; c &lt; Math.min(6, row.length); c++) {
+      var m2 = /วันที่\s*(\d{1,2})(?!\d)/.exec(String(row[c] == null ? '' : row[c]));
+      if (m2) { var d2 = parseInt(m2[1], 10); if (d2 &gt;= 1 &amp;&amp; d2 &lt;= 31) return d2; }
+    }
+  }
+  return 0;
 }
 
 /** เดือน/ปี พ.ศ. จากชื่อไฟล์ */
 function parsePeriod_(name) {
-  var n = String(name).replace(/\.(xlsx|xls)$/i, '').replace(/\s+/g, ' ');
-  var abbr = ['ม.ค','ก.พ','มี.ค','เม.ย','พ.ค','มิ.ย','ก.ค','ส.ค','ก.ย','ต.ค','พ.ย','ธ.ค'];
-  var full = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน',
-              'กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
-  var month = 0;
-  for (var i = 0; i &lt; 12; i++) {
-    var a = abbr[i].replace(/\./g, '\\.?');
-    if (new RegExp('(^|\\s)' + a + '\\.?(\\s|$|\\d)').test(n) || n.indexOf(full[i]) &gt;= 0) { month = i + 1; break; }
+  var n = String(name).replace(/\.(xlsx|xls)$/i, '').replace(/\s+/g, ' ').trim();
+  var month = 0, mEnd = -1;
+  for (var i = 0; i &lt; 12 &amp;&amp; !month; i++) {
+    var a = MONTH_ABBR[i].replace(/\./g, '\\.?');
+    var re = new RegExp('(^|[\\s_\\-(]|เดือน)(' + a + ')\\.?(?=[\\s_\\-)]|$|\\d)');
+    var mm = re.exec(n);
+    if (mm) { month = i + 1; mEnd = mm.index + mm[0].length; break; }
   }
-  var ym = n.match(/\b(25\d{2})\b/);
-  var year = ym ? parseInt(ym[1], 10) : 0;
-  if (!year) {                                   // ปีย่อ 2 หลัก เช่น "67" → 2567
-    var y2 = n.match(/\b(\d{2})\b\s*$/) || n.match(/\s(\d{2})\b/);
+  if (!month) for (var j = 0; j &lt; 12; j++) {
+    var fi = n.indexOf(MONTH_FULL[j]);
+    if (fi &gt;= 0) { month = j + 1; mEnd = fi + MONTH_FULL[j].length; break; }
+  }
+  var year = 0;
+  var y4 = /(^|\D)(25\d{2})(?!\d)/.exec(n);
+  if (y4) year = parseInt(y4[2], 10);
+  if (!year) { var yc = /(^|\D)(20\d{2})(?!\d)/.exec(n); if (yc) year = parseInt(yc[2], 10) + 543; }
+  if (!year &amp;&amp; mEnd &gt;= 0) {                       // ปีย่อต่อท้ายเดือน เช่น "พ.ค.68" / "พ.ค. 68"
+    var y2 = /^\s*(\d{2})(?!\d)/.exec(n.slice(mEnd));
     if (y2) year = 2500 + parseInt(y2[1], 10);
   }
-  var label = (month ? abbr[month - 1] + '. ' : '') + (year || '');
+  if (!year) { var ye = /(^|\D)(\d{2})\s*$/.exec(n); if (ye) year = 2500 + parseInt(ye[2], 10); }
+  var label = (month ? MONTH_ABBR[month - 1] + '. ' : '') + (year || '');
   label = label.trim();
-  // อ่านเดือนหรือปีไม่ได้ → ใช้ชื่อไฟล์เป็นป้ายกำกับ และส่ง 0 กลับไปให้ฝั่งเว็บรู้ว่าเชื่อถือไม่ได้
-  if (!month || !year) label = n;
+  if (!month || !year) label = n;              // อ่านไม่ครบ → ใช้ชื่อไฟล์ และส่ง 0 ให้หน้าเว็บรู้
   return { month: month, year: year, label: label || n };
 }
 
 // ------------------------------------------------------------------- helpers
+function norm_(x) { return x == null ? '' : String(x).replace(/\s+/g, ' ').trim(); }
 function toNum_(x) {
   if (x === null || x === undefined || x === '') return null;
-  if (typeof x === 'number') return isNaN(x) ? null : x;
-  var s = String(x).replace(/,/g, '').trim();
+  if (typeof x === 'number') return isFinite(x) ? x : null;
+  if (typeof x === 'boolean') return null;
+  var s = String(x).replace(/[,\s]/g, '');
   if (s === '' || !/^-?\d+(\.\d+)?$/.test(s)) return null;
   var n = parseFloat(s);
-  return isNaN(n) ? null : n;
+  return isFinite(n) ? n : null;
 }
 function zeros_(n)   { var a = []; for (var i = 0; i &lt; n; i++) a.push(0); return a; }
 function sum_(a)     { var t = 0; for (var i = 0; i &lt; a.length; i++) t += a[i] || 0; return t; }
 function trim_(s)    { return String(s).trim(); }
 function nonEmpty_(s){ return !!s; }
-function allBlank_(row, col, n) {
-  for (var i = 0; i &lt; n; i++) if (toNum_(row[col + i]) !== null) return false;
-  return true;
+function hash_(s) {
+  var h = 0; s = String(s);
+  for (var i = 0; i &lt; s.length; i++) { h = ((h &lt;&lt; 5) - h + s.charCodeAt(i)) | 0; }
+  return (h &gt;&gt;&gt; 0).toString(36);
 }
 function effectiveUser_() {
   try { return Session.getEffectiveUser().getEmail() || '(ไม่ทราบ)'; } catch (e) { return '(ไม่ทราบ)'; }
 }
 
-/* CacheService จำกัดค่าละ 100KB — สรุปบางเดือนอาจเกิน จึงหั่นเป็นท่อน */
-function putChunked_(cache, key, str) {
+/** จัดกลุ่มข้อผิดพลาด ให้หน้าเว็บตัดสินใจได้ว่าควรลองใหม่หรือไม่ */
+function errCode_(err) {
+  var s = String(err &amp;&amp; err.message || err);
+  if (/Service invoked too many times|Rate Limit|quota|User rate limit/i.test(s)) return 'QUOTA';
+  if (/not found|No item with the given ID|ไม่พบ/i.test(s)) return 'NOT_FOUND';
+  if (/permission|Access denied|ไม่มีสิทธิ์|You do not have/i.test(s)) return 'PERMISSION';
+  if (/Exceeded maximum execution time|timed out|Timeout/i.test(s)) return 'TIMEOUT';
+  if (/Drive API|Drive is not defined/i.test(s)) return 'DRIVE_API';
+  return 'ERROR';
+}
+function friendlyError_(err) {
+  var s = String(err &amp;&amp; err.message || err);
+  switch (errCode_(err)) {
+    case 'QUOTA': return 'Google จำกัดจำนวนการเรียกใช้ชั่วคราว (โควตา) — รอสักครู่แล้วลองใหม่ · ' + s;
+    case 'NOT_FOUND': return 'ไม่พบไฟล์/โฟลเดอร์ หรือบัญชีที่รันสคริปต์ไม่มีสิทธิ์มองเห็น · ' + s;
+    case 'PERMISSION': return 'บัญชีที่รันสคริปต์ไม่มีสิทธิ์เข้าถึง — แชร์โฟลเดอร์ให้บัญชีนี้ · ' + s;
+    case 'TIMEOUT': return 'ใช้เวลาอ่านนานเกินกำหนด — ลองใหม่อีกครั้ง (รอบถัดไปจะเร็วขึ้นเพราะมีแคช) · ' + s;
+    default: return s;
+  }
+}
+
+/* CacheService จำกัดค่าละ 100KB — หั่นเป็นท่อน */
+function putChunked_(cache, key, str, secs) {
   var SIZE = 90000, parts = [];
   for (var i = 0; i &lt; str.length; i += SIZE) parts.push(str.substring(i, i + SIZE));
   var map = {}; map[key + ':n'] = String(parts.length);
   for (var j = 0; j &lt; parts.length; j++) map[key + ':' + j] = parts[j];
-  cache.putAll(map, CACHE_SECS);
+  cache.putAll(map, secs || CACHE_SECS);
 }
 function getChunked_(cache, key) {
   var n = cache.get(key + ':n');
@@ -2056,31 +2815,85 @@ function getChunked_(cache, key) {
   var got = cache.getAll(keys), out = '';
   for (var j = 0; j &lt; n; j++) {
     var part = got[key + ':' + j];
-    if (part == null) return null;              // ท่อนหาย = แคชใช้ไม่ได้
+    if (part == null) return null;
     out += part;
   }
   return out;
 }
 
-/** ตอบกลับ — JSONP ถ้ามี callback (ข้ามปัญหา CORS ได้ทุกกรณี) */
 function respond_(obj, callback) {
   var json = JSON.stringify(obj);
   if (callback) {
-    var safe = String(callback).replace(/[^\w$]/g, '');
+    var safe = String(callback).replace(/[^\w$]/g, '').slice(0, 64);
     return ContentService.createTextOutput(safe + '(' + json + ');')
       .setMimeType(ContentService.MimeType.JAVASCRIPT);
   }
   return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }
 
+// ------------------------------------------------------------ maintenance
+/** ลบไฟล์ชั่วคราวที่ค้างอยู่ (เกิน 1 ชม.) จากการแปลง .xlsx ที่ถูกตัดกลางทาง */
+function cleanupTemp_() {
+  var n = 0;
+  try {
+    var it = DriveApp.searchFiles("title contains '" + TMP_PREFIX + "' and trashed = false");
+    var cutoff = Date.now() - 3600000;
+    while (it.hasNext()) {
+      var f = it.next();
+      if (f.getName().indexOf(TMP_PREFIX) === 0 &amp;&amp; f.getDateCreated().getTime() &lt; cutoff) { f.setTrashed(true); n++; }
+    }
+  } catch (e) {}
+  return n;
+}
+
+/**
+ * อุ่นแคชทุกเดือนที่มีการแก้ไข — เรียกจากทริกเกอร์รายชั่วโมง (installWarmTrigger)
+ * ผู้ใช้เปิดหน้าเว็บเมื่อไหร่ก็ได้ข้อมูลจากแคชทันที ไม่ต้องรออ่าน 30 ชีต
+ */
+function warmAll() {
+  var t0 = Date.now(), done = 0, skipped = 0, failed = 0;
+  cleanupTemp_();
+  var scan = scanFolders_(DEFAULT_FOLDER_IDS);
+  var ix = storeIndex_();
+  // เดือนใหม่ก่อน — เป็นเดือนที่ถูกแก้ไขบ่อยและถูกเปิดดูบ่อยที่สุด
+  var files = scan.files.slice().sort(function (a, b) { return b.updated - a.updated; });
+  for (var i = 0; i &lt; files.length; i++) {
+    var f = files[i], e = ix[f.id];
+    if (e &amp;&amp; e.u === f.updated &amp;&amp; e.p === PARSER_VERSION) { skipped++; continue; }
+    if (Date.now() - t0 &gt; 4.5 * 60000) break;     // เหลือเผื่อก่อนลิมิต 6 นาที
+    try { summarizeFile_(f); done++; } catch (err) { failed++; Logger.log('warmAll ' + f.name + ': ' + err); }
+  }
+  Logger.log('warmAll: อ่านใหม่ ' + done + ' · ใช้แคชเดิม ' + skipped + ' · ผิดพลาด ' + failed + ' · ' + (Date.now() - t0) + ' ms');
+  return { done: done, skipped: skipped, failed: failed };
+}
+
+/** ★ รัน 1 ครั้ง ★ ติดตั้งทริกเกอร์ให้ warmAll ทำงานทุกชั่วโมง (ไม่สร้างซ้ำถ้ามีอยู่แล้ว) */
+function installWarmTrigger() {
+  var ts = ScriptApp.getProjectTriggers();
+  for (var i = 0; i &lt; ts.length; i++) if (ts[i].getHandlerFunction() === 'warmAll') {
+    Logger.log('มีทริกเกอร์ warmAll อยู่แล้ว'); return;
+  }
+  ScriptApp.newTrigger('warmAll').timeBased().everyHours(1).create();
+  Logger.log('ติดตั้งทริกเกอร์ warmAll ทุก 1 ชั่วโมงแล้ว');
+}
+
+/** ล้างแคชทั้งหมด (ใช้เมื่อต้องการให้อ่านทุกไฟล์ใหม่) */
+function resetCache() {
+  var props = PropertiesService.getScriptProperties(), all = props.getProperties();
+  for (var k in all) if (all.hasOwnProperty(k) &amp;&amp; k.indexOf('S:') === 0) props.deleteProperty(k);
+  Logger.log('ล้างดัชนีแคชแล้ว — รอบถัดไปจะอ่านจากชีตใหม่ทั้งหมด');
+}
+
 /**
  * ★ รันฟังก์ชันนี้ 1 ครั้งจากปุ่ม Run ▶ ก่อน Deploy ★
- * Web App ที่ deploy แล้วจะเด้งขอสิทธิ์เองไม่ได้ ต้องอนุญาตจากหน้าแก้ไขก่อน
- * ดู Log เพื่อยืนยันว่ารันในนามบัญชีไหน และเห็นไฟล์กี่ไฟล์
+ * Web App ที่ deploy แล้วเด้งขอสิทธิ์เองไม่ได้ ต้องอนุญาตจากหน้าแก้ไขก่อน
  */
 function authorizeScopes() {
   DriveApp.getRootFolder();
   Logger.log('รันในนามบัญชี: ' + effectiveUser_());
+  var sv = services_();
+  Logger.log('Drive API: ' + (sv.driveApi ? 'เปิดแล้ว (v' + sv.driveApiVersion + ')' : 'ยังไม่เปิด — จำเป็นถ้ามีไฟล์ .xlsx'));
+  Logger.log('Sheets API: ' + (sv.sheetsApi ? 'เปิดแล้ว (อ่านเร็วขึ้น)' : 'ยังไม่เปิด — ไม่บังคับ แต่เปิดแล้วจะเร็วขึ้นมาก'));
   var scan = scanFolders_(DEFAULT_FOLDER_IDS);
   for (var i = 0; i &lt; scan.folders.length; i++) {
     var f = scan.folders[i];
@@ -2089,10 +2902,10 @@ function authorizeScopes() {
   }
   Logger.log('พบไฟล์ข้อมูลรวม ' + scan.files.length + ' ไฟล์');
   if (scan.files.length) {
-    // ทดลองอ่านแค่ไฟล์เดียวพอ — อ่านทั้งหมดจะเกินเวลาทำงาน
-    var s1 = summarizeFile_(scan.files[scan.files.length - 1], true);
+    var s1 = summarizeFile_(scan.files[scan.files.length - 1]);
     Logger.log('ทดลองอ่าน "' + s1.name + '" → ' + s1.days.length + ' วัน, ' + s1.gates.length + ' ประตู');
   }
+  storeFolder_();
   Logger.log('อนุญาตสิทธิ์เรียบร้อย');
 }</pre>
     </details>
@@ -2125,7 +2938,7 @@ if (typeof Chart === 'undefined') {
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '65.0';
+const APP_VERSION = '69.0';
 
 /* ---------- ค่าตั้งต้นการเชื่อมต่อ ---------- */
 /* โฟลเดอร์เดียวตามที่ผู้ใช้กำหนด — "ข้อมูลเปรียบเทียบ ยอดลูกค้าและยอดรถยนต์"
@@ -2148,7 +2961,7 @@ const state = {
   files: [],          // ข้อมูลสรุปรายเดือน (จาก Apps Script)
   a: null, b: null,   // id ของช่วงหลัก / ช่วงฐาน
   view: 'overview',
-  meta: { runAs: '', folders: [], skipped: [], failed: [], version: 0 },
+  meta: { runAs: '', folders: [], skipped: [], failed: [], version: 0, parser: 0, services: null },
   loading: false,
   lastSync: 0,
 };
@@ -2226,8 +3039,23 @@ const FIXED_HOLIDAYS = [
   [12, 10,'วันรัฐธรรมนูญ'],
   [12, 31,'วันสิ้นปี'],
 ];
-/* วันหยุดทางจันทรคติ (เปลี่ยนทุกปี) — ระบุเป็น 'พ.ศ.-เดือน-วัน' */
+/* วันหยุดทางจันทรคติ (เปลี่ยนทุกปี) — ระบุเป็น 'พ.ศ.-เดือน-วัน'
+   เดิมมีเฉพาะปี 2568–2569 แต่ข้อมูลในโฟลเดอร์ย้อนไปถึงปี 2565 วันพระใหญ่ของปี 2565–2567
+   จึงถูกนับเป็นวันธรรมดา ทำให้ค่าเฉลี่ยวันธรรมดา/วันหยุดของปีเหล่านั้นเพี้ยน
+   (ตรวจสอบวันที่กับประกาศวันหยุดราชการ/ธนาคารแห่งประเทศไทยแล้ว) */
 const LUNAR_HOLIDAYS = {
+  '2565-2-16': 'วันมาฆบูชา',
+  '2565-5-15': 'วันวิสาขบูชา',
+  '2565-7-13': 'วันอาสาฬหบูชา',
+  '2565-7-14': 'วันเข้าพรรษา',
+  '2566-3-6':  'วันมาฆบูชา',
+  '2566-6-3':  'วันวิสาขบูชา',
+  '2566-8-1':  'วันอาสาฬหบูชา',
+  '2566-8-2':  'วันเข้าพรรษา',
+  '2567-2-24': 'วันมาฆบูชา',
+  '2567-5-22': 'วันวิสาขบูชา',
+  '2567-7-20': 'วันอาสาฬหบูชา',
+  '2567-7-21': 'วันเข้าพรรษา',
   '2568-2-12': 'วันมาฆบูชา',
   '2568-5-11': 'วันวิสาขบูชา',
   '2568-7-10': 'วันอาสาฬหบูชา',
@@ -2236,7 +3064,13 @@ const LUNAR_HOLIDAYS = {
   '2569-5-31': 'วันวิสาขบูชา',
   '2569-7-29': 'วันอาสาฬหบูชา',
   '2569-7-30': 'วันเข้าพรรษา',
+  '2570-2-21': 'วันมาฆบูชา',
+  '2570-5-20': 'วันวิสาขบูชา',
+  '2570-7-18': 'วันอาสาฬหบูชา',
+  '2570-7-19': 'วันเข้าพรรษา',
 };
+/* ปีที่มีตารางวันหยุดทางจันทรคติครบ — นอกช่วงนี้รายงานจะแจ้งว่าการแยกวันหยุดอาจไม่ครบ */
+const LUNAR_YEARS = [2565, 2566, 2567, 2568, 2569, 2570];
 const DOW_TH = ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
 const MONTH_TH = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
 /* ชื่อเดือนแบบปลอดภัย — ไฟล์ที่อ่านเดือนจากชื่อไม่ได้จะมี month = 0
@@ -2267,27 +3101,85 @@ function dayInfo(yearBE, month, day) {
    แบบ file:// (ดับเบิลคลิก) — origin จะเป็น 'null' ซึ่ง Apps Script ตอบ header ให้ไม่ได้
    ส่วน <script src> ไม่อยู่ใต้ Same-Origin Policy จึงใช้ได้ทุกกรณี */
 let _jsonpId = 0;
+/** ข้อผิดพลาดของการเชื่อมต่อ พร้อมรหัส เพื่อให้ตัวลองใหม่ตัดสินใจได้ว่าควรลองซ้ำหรือไม่ */
+class GasError extends Error {
+  constructor(msg, code = 'ERROR', retryable = false) { super(msg); this.code = code; this.retryable = retryable; }
+}
 function jsonp(url, timeoutMs = 60000, hint = '') {
   return new Promise((resolve, reject) => {
     const cb = '__sbk' + (_jsonpId++) + '_' + Date.now();
     const s = document.createElement('script');
     let done = false;
     const cleanup = () => {
-      try { delete window[cb]; } catch { window[cb] = undefined; }
-      s.remove(); clearTimeout(timer);
+      clearTimeout(timer);
+      s.remove();
+      /* ไม่ลบ callback ทิ้งทันทีเมื่อหมดเวลา: คำตอบที่มาช้าจะเรียกฟังก์ชันที่หายไปแล้ว
+         กลายเป็น ReferenceError ในคอนโซล ให้เป็นฟังก์ชันเปล่ารอไว้ แล้วค่อยลบภายหลัง */
+      window[cb] = () => {};
+      setTimeout(() => { try { delete window[cb]; } catch { window[cb] = undefined; } }, 300000);
     };
     window[cb] = d => { if (done) return; done = true; cleanup(); resolve(d); };
     s.onerror = () => {
       if (done) return; done = true; cleanup();
-      reject(new Error('ติดต่อ Apps Script ไม่สำเร็จ — URL ผิด, ยังไม่ได้ Deploy, หรือ "Who has access" ไม่ได้ตั้งเป็น Anyone'));
+      reject(new GasError(navigator.onLine === false
+        ? 'เครื่องไม่ได้เชื่อมต่ออินเทอร์เน็ต'
+        : 'ติดต่อ Apps Script ไม่สำเร็จ — URL ผิด, ยังไม่ได้ Deploy, หรือ "Who has access" ไม่ได้ตั้งเป็น Anyone',
+        navigator.onLine === false ? 'OFFLINE' : 'NETWORK', true));
+    };
+    /* สคริปต์โหลดสำเร็จแต่ไม่เรียก callback = ได้หน้าเว็บอย่างอื่นกลับมา
+       (หน้าล็อกอิน Google เมื่อไม่ได้ตั้ง Anyone, หรือหน้า error ของ Apps Script)
+       เดิมต้องรอจนหมดเวลา 1–3 นาทีถึงจะรู้ ตอนนี้รู้ทันทีที่โหลดเสร็จ */
+    s.onload = () => {
+      setTimeout(() => {
+        if (done) return; done = true; cleanup();
+        reject(new GasError('Apps Script ตอบกลับไม่ใช่ข้อมูล — มักเกิดจาก "Who has access" ไม่ได้ตั้งเป็น Anyone ' +
+          'หรือสคริปต์มีข้อผิดพลาด (ลองเปิด URL ของสคริปต์ในเบราว์เซอร์ดู)', 'NOT_JSONP', false));
+      }, 0);
     };
     const timer = setTimeout(() => {
       if (done) return; done = true; cleanup();
-      reject(new Error(`หมดเวลารอ Apps Script (${Math.round(timeoutMs / 1000)} วินาที)${hint ? ' — ' + hint : ''}`));
+      reject(new GasError(`หมดเวลารอ Apps Script (${Math.round(timeoutMs / 1000)} วินาที)${hint ? ' — ' + hint : ''}`, 'TIMEOUT', true));
     }, timeoutMs);
     s.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + cb;
     document.head.appendChild(s);
   });
+}
+
+/**
+ * เรียก Apps Script 1 ครั้ง พร้อมลองใหม่อัตโนมัติเมื่อเป็นปัญหาชั่วคราว
+ *   • ลองใหม่: เน็ตหลุด, หมดเวลา, โควตาเต็มชั่วคราว (QUOTA)
+ *   • ไม่ลองใหม่: URL ผิด/สิทธิ์ไม่พอ/สคริปต์แจ้ง error เชิงตรรกะ — ลองซ้ำก็ได้ผลเดิม เสียเวลาเปล่า
+ * หน่วงก่อนลองใหม่แบบทวีคูณ (1.5 วิ → 4 วิ) ไม่รุมยิงซ้ำตอนเซิร์ฟเวอร์กำลังมีปัญหา
+ */
+async function gasCall(params, { timeout = 60000, hint = '', retries = 2, onRetry } = {}) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt) {
+      if (onRetry) onRetry(attempt, lastErr);
+      await new Promise(r => setTimeout(r, attempt === 1 ? 1500 : 4000));
+    }
+    try {
+      const body = await jsonp(buildUrl(params), timeout, hint);
+      if (!body || typeof body !== 'object') throw new GasError('Apps Script ตอบกลับผิดรูปแบบ', 'BAD_BODY', true);
+      if (body.ok === false) {
+        throw new GasError(body.error || 'Apps Script แจ้งข้อผิดพลาด', body.code || 'SCRIPT', body.code === 'QUOTA' || body.code === 'TIMEOUT');
+      }
+      noteServer(body);
+      return body;
+    } catch (e) {
+      lastErr = e instanceof GasError ? e : new GasError(String(e && e.message || e), 'ERROR', false);
+      if (!lastErr.retryable || navigator.onLine === false) break;
+    }
+  }
+  throw lastErr;
+}
+
+/** จดเวอร์ชัน/บริการของสคริปต์ฝั่งเซิร์ฟเวอร์ — ใช้เลือกวิธีขอข้อมูลให้เข้ากับเวอร์ชันที่ deploy อยู่จริง */
+function noteServer(body) {
+  if (body.version) state.meta.version = body.version;
+  if (body.parser) state.meta.parser = body.parser;
+  if (body.runAs) state.meta.runAs = body.runAs;
+  if (body.services) state.meta.services = body.services;
 }
 
 /* =====================================================================
@@ -2469,6 +3361,7 @@ function idb() {
       rq.onupgradeneeded = () => { if (!rq.result.objectStoreNames.contains(IDB_STORE)) rq.result.createObjectStore(IDB_STORE); };
       rq.onsuccess = () => res(rq.result);
       rq.onerror = () => res(null);
+      rq.onblocked = () => res(null);
     } catch { res(null); }
   });
   return _idb;
@@ -2483,27 +3376,36 @@ async function cacheGet(key) {
     } catch { res(null); }
   });
 }
-async function cachePut(key, val) {
+/**
+ * บันทึกลงแคช แล้วลบรุ่นเก่าของไฟล์เดียวกันทิ้ง
+ * เดือนปัจจุบันถูกแก้ไขทุกวัน ถ้าไม่ลบ แคชจะสะสมวันละ ~25KB ต่อเดือนไปเรื่อย ๆ จนเต็มโควตา
+ */
+async function cachePut(key, val, prunePrefix) {
   const db = await idb(); if (!db) return;
   try {
     const tx = db.transaction(IDB_STORE, 'readwrite');
-    // พื้นที่เต็ม (QuotaExceededError) จะโผล่เป็น error ของ transaction แบบ async
-    // ถ้าไม่ดัก จะกลายเป็น unhandled rejection — แคชพลาดไม่ใช่เรื่องคอขาดบาดตาย ปล่อยผ่านได้
     tx.onerror = tx.onabort = () => console.warn('[cache] บันทึกไม่สำเร็จ (พื้นที่อาจเต็ม)');
-    tx.objectStore(IDB_STORE).put(val, key);
+    const st = tx.objectStore(IDB_STORE);
+    st.put(val, key);
+    if (prunePrefix && st.getAllKeys) {
+      const rq = st.getAllKeys();
+      rq.onsuccess = () => {
+        for (const k of rq.result || []) {
+          if (typeof k === 'string' && k !== key && k.endsWith(prunePrefix)) st.delete(k);
+        }
+      };
+    }
   } catch (e) { console.warn('[cache]', e); }
 }
-/* คีย์ผูกกับเวลาแก้ไขไฟล์ + เวอร์ชันโครงสร้าง
-   ถ้าอัปเกรดแอปแล้วรูปแบบข้อมูลเปลี่ยน แคชเก่าจะไม่ถูกหยิบมาใช้โดยอัตโนมัติ */
-const CACHE_SHAPE_VER = 2;
-const cacheKey = f => `v${CACHE_SHAPE_VER}:${f.id}:${f.updated}`;
+/* คีย์ผูกกับ (โครงสร้างข้อมูลฝั่งแอป, ตัวอ่านฝั่งสคริปต์, id, เวลาแก้ไขไฟล์)
+   ถ้าสคริปต์ปรับวิธีอ่านตัวเลข (parser เปลี่ยน) แคชเก่าในเครื่องจะไม่ถูกหยิบมาใช้
+   เดิมคีย์ไม่มี parser ผู้ใช้ที่ Deploy สคริปต์ใหม่แล้วจึงยังเห็นตัวเลขจากตัวอ่านรุ่นเก่า */
+const CACHE_SHAPE_VER = 3;
+const cacheKey = f => `v${CACHE_SHAPE_VER}:p${state.meta.parser || 0}:${f.id}:${f.updated}`;
+const LIST_KEY = 'list:last';
 
 /* =====================================================================
    ตรวจรูปร่างข้อมูลก่อนใช้
-   ---------------------------------------------------------------------
-   ข้อมูลมาจากภายนอก (Apps Script เวอร์ชันไหนก็ได้ที่ผู้ใช้ deploy ไว้)
-   ถ้ารับมาใช้เลยโดยไม่ตรวจ แล้วโครงสร้างไม่ตรง จะพังตอนวาดกราฟ
-   ซึ่งไล่หาสาเหตุยากมาก — ตรวจตั้งแต่ประตูทางเข้าแล้วบอกให้ชัดดีกว่า
    ===================================================================== */
 const SHAPE = { cust: 15, veh: 24 };
 
@@ -2513,157 +3415,334 @@ function validatePeriod(f) {
   if (!Array.isArray(f.days)) problems.push('ไม่มีข้อมูลรายวัน (days)');
   if (!Array.isArray(f.gates)) problems.push('ไม่มีรายชื่อประตู (gates)');
   if (problems.length) return problems;
-  /* days ว่างไม่ใช่ข้อมูลเสีย — เป็นเดือนที่ยังไม่ถึงหรือยังไม่ได้กรอก
-     (ในโฟลเดอร์มีไฟล์แม่แบบล่วงหน้าถึง ธ.ค. 2569) ถือว่า "โหลดแล้วแต่ว่าง" */
   if (!f.days.length) return [];
 
   const nGates = f.gates.length;
-  let badHours = 0, badGates = 0, badDay = 0;
+  let badHours = 0, badGates = 0, badDay = 0, badNum = 0;
+  const isNumArr = (a, n) => Array.isArray(a) && a.length === n && a.every(v => typeof v === 'number' && Number.isFinite(v));
   for (const d of f.days) {
-    if (typeof d.d !== 'number' || d.d < 1 || d.d > 31) badDay++;
-    if (!Array.isArray(d.cInH)  || d.cInH.length  !== SHAPE.cust) badHours++;
-    else if (!Array.isArray(d.cOutH) || d.cOutH.length !== SHAPE.cust) badHours++;
-    else if (!Array.isArray(d.vInH)  || d.vInH.length  !== SHAPE.veh) badHours++;
-    else if (!Array.isArray(d.vOutH) || d.vOutH.length !== SHAPE.veh) badHours++;
-    if (!Array.isArray(d.gIn) || d.gIn.length !== nGates) badGates++;
-    else if (!Array.isArray(d.gOut) || d.gOut.length !== nGates) badGates++;
+    if (!d || typeof d !== 'object') { badDay++; continue; }
+    if (typeof d.d !== 'number' || d.d < 1 || d.d > 31 || d.d !== Math.floor(d.d)) badDay++;
+    if (!isNumArr(d.cInH, SHAPE.cust) || !isNumArr(d.cOutH, SHAPE.cust) ||
+        !isNumArr(d.vInH, SHAPE.veh)  || !isNumArr(d.vOutH, SHAPE.veh)) badHours++;
+    if (!isNumArr(d.gIn, nGates) || !isNumArr(d.gOut, nGates)) badGates++;
+    /* ยอดสรุปต้องเป็นตัวเลขจริง — สตริง "1,234" หรือ null จะทำให้การบวกต่อสตริงแทนการบวกเลข */
+    if (['cIn', 'cOut', 'vIn24', 'vOut24', 'mc', 'dlv'].some(k => d[k] != null && !(typeof d[k] === 'number' && Number.isFinite(d[k])))) badNum++;
   }
   if (badDay)   problems.push(`เลขวันผิดรูปแบบ ${badDay} วัน`);
   if (badHours) problems.push(`ข้อมูลรายชั่วโมงไม่ครบช่อง ${badHours} วัน (ต้องเป็น ${SHAPE.cust} และ ${SHAPE.veh} ช่อง)`);
   if (badGates) problems.push(`ข้อมูลรายประตูไม่ตรงจำนวนประตู ${badGates} วัน`);
+  if (badNum)   problems.push(`ยอดสรุปไม่ใช่ตัวเลข ${badNum} วัน`);
   return problems;
 }
 
+/** เรียงรายการช่วง: ปี → เดือน → ชื่อ (ไฟล์ที่อ่านเดือน/ปีไม่ได้อยู่ท้าย) */
+function sortPeriods(files) {
+  return files.sort((x, y) => {
+    const ux = (!x.month || !x.year) ? 1 : 0, uy = (!y.month || !y.year) ? 1 : 0;
+    return (ux - uy) || (x.year - y.year) || (x.month - y.month) || (x.name < y.name ? -1 : x.name > y.name ? 1 : 0);
+  });
+}
+
 /** จังหวะ 1 — ขอรายชื่อช่วงข้อมูลทั้งหมด (เบา เร็ว) */
-async function listPeriods() {
-  const body = await jsonp(buildUrl({ mode: 'list' }), 45000, 'ตรวจว่า Deploy เวอร์ชันล่าสุดแล้ว');
-  if (!body || body.ok === false) throw new Error(body && body.error ? body.error : 'Apps Script ตอบกลับผิดรูปแบบ');
+async function listPeriods(fresh = false) {
+  const body = await gasCall(fresh ? { mode: 'list', fresh: '1' } : { mode: 'list' },
+    { timeout: 45000, hint: 'ตรวจว่า Deploy เวอร์ชันล่าสุดแล้ว' });
   state.meta = {
-    runAs: body.runAs || '', version: body.version || 0,
-    folders: body.folders || [], skipped: body.skipped || [], failed: body.failed || [],
+    ...state.meta,
+    runAs: body.runAs || '', version: body.version || 0, parser: body.parser || 0,
+    folders: body.folders || [], skipped: body.skipped || [], failed: [],
   };
-  let files = (body.files || []).filter(f => f && f.id);
-  // ไฟล์ที่อ่านเดือน/ปีไม่ได้ (month/year = 0) จัดไว้ท้ายสุด และบอกผู้ใช้ให้รู้
+  if (!Array.isArray(body.files)) throw new GasError('Apps Script ตอบกลับผิดรูปแบบ (ไม่มีรายการไฟล์)', 'BAD_BODY');
+  /* กรองรายการที่ผิดรูปแบบออกก่อน: id ซ้ำ (เกิดได้ถ้าโฟลเดอร์ซ้อนกัน) หรือไม่มี id */
+  const seen = new Set();
+  const files = body.files.filter(f => f && f.id && !seen.has(f.id) && seen.add(f.id))
+    .map(f => ({ id: String(f.id), name: String(f.name || f.id), folder: f.folder || '',
+                 updated: Number(f.updated) || 0, size: f.size || 0,
+                 month: Number(f.month) || 0, year: Number(f.year) || 0,
+                 label: String(f.label || f.name || f.id), ready: !!f.ready }));
   const unparsed = files.filter(f => !f.month || !f.year);
   if (unparsed.length) {
     toast(`⚠️ มี ${unparsed.length} ไฟล์ที่อ่านเดือน/ปีจากชื่อไฟล์ไม่ได้ — จะเรียงไว้ท้ายรายการ\n` +
           unparsed.slice(0, 3).map(f => '• ' + f.name).join('\n'), 'warn', 9000);
   }
-  files.sort((x, y) => {
-    const ux = (!x.month || !x.year) ? 1 : 0, uy = (!y.month || !y.year) ? 1 : 0;
-    return (ux - uy) || (x.year - y.year) || (x.month - y.month) || (x.name < y.name ? -1 : 1);
-  });
+  const dup = (body.skipped || []).filter(s => /ซ้ำ/.test(s.reason || ''));
+  if (dup.length) {
+    toast(`ℹ️ พบไฟล์ซ้ำเดือนเดียวกัน ${dup.length} ไฟล์ — ใช้ไฟล์ที่แก้ไขล่าสุด\n` +
+          dup.slice(0, 3).map(s => '• ' + s.name).join('\n'), 'warn', 9000);
+  }
+  sortPeriods(files);
+  cachePut(LIST_KEY, { at: Date.now(), files, meta: state.meta });
   return files;
 }
 
-/** จังหวะ 2 — ให้แน่ใจว่าช่วงที่ระบุมีข้อมูลเต็มแล้ว (ใช้แคชก่อนเสมอ) */
-async function ensurePeriods(ids, onProgress) {
-  const need = [];
-  for (const id of ids.filter(Boolean)) {
-    const f = fileById(id);
-    if (!f || f.loaded) continue;                     // โหลดแล้ว (ถึงจะว่างก็ไม่ต้องขอซ้ำ)
-    const hit = await cacheGet(cacheKey(f));
-    if (hit && !validatePeriod(hit).length) {
-      Object.assign(f, hit); f.agg = aggregate(f); f.fromCache = true; f.loaded = true;
-    } else {
-      need.push(f);           // ไม่มีแคช หรือแคชรูปแบบไม่ถูกต้อง → ดึงใหม่
-    }
-  }
-  if (!need.length) return { fetched: 0, cached: ids.length };
+/* =====================================================================
+   จังหวะ 2 — ให้แน่ใจว่าช่วงที่ระบุมีข้อมูลเต็มแล้ว
+   ---------------------------------------------------------------------
+   ลำดับการหา: หน่วยความจำ → IndexedDB → Apps Script
+   • คำขอซ้อน (เช่นอุ่นแคชเบื้องหลังกับผู้ใช้เลือกเดือนเดียวกันพร้อมกัน)
+     ใช้คำขอเดียวกัน ไม่ยิงซ้ำ (_inflight)
+   • สคริปต์ v54 ขึ้นไป: เดือนที่มีแคชฝั่งสคริปต์แล้ว (ready) ขอรวดเดียวได้หลายเดือน
+     ส่วนเดือนที่ต้องอ่านชีตใหม่ ขอทีละเดือนแบบขนาน 3 คำขอ
+   • สคริปต์รุ่นเก่า: ขอทีละ 2 ไฟล์ตามลำดับเหมือนเดิม (รุ่นเก่ารับได้ไม่เกิน 4)
+   ===================================================================== */
+const _inflight = new Map();     // id → Promise
+const FETCH = { readyBatch: 12, parallel: 3, legacyChunk: 2, timeout: 240000 };
 
-  /* ขอทีละ 2 ไฟล์ แม้สคริปต์จะรับได้ถึง 4
-     แต่ละเดือนต้องอ่าน 30 ชีต ถ้าขอทีละมาก ๆ จะเข้าใกล้ลิมิตเวลา 6 นาทีของ Apps Script
-     และถ้าพลาดก็เสียทั้งชุด — ขอทีละน้อยปลอดภัยกว่าและเห็นความคืบหน้าถี่กว่า */
-  const CHUNK = 2;
-  let fetched = 0;
-  for (let i = 0; i < need.length; i += CHUNK) {
-    const part = need.slice(i, i + CHUNK);
-    if (onProgress) onProgress(part.map(f => f.label).join(', '));
-    let body = null, lastErr = null;
-    // ลองซ้ำอีก 1 ครั้งก่อนยอมแพ้ — Apps Script มีช่วงตอบช้า/หลุดเป็นครั้งคราว
-    for (let attempt = 0; attempt < 2 && !body; attempt++) {
-      try {
-        body = await jsonp(buildUrl({ mode: 'summary', ids: part.map(f => f.id).join('|') }), 180000,
-          'เดือนที่ยังไม่มีแคชต้องอ่านทั้ง 30 ชีต อาจใช้เวลาสักครู่');
-      } catch (e) {
-        lastErr = e;
-        if (attempt === 0) { if (onProgress) onProgress(part.map(f => f.label).join(', ') + ' (ลองใหม่)'); }
-      }
-    }
-    if (!body) throw lastErr || new Error('ติดต่อ Apps Script ไม่สำเร็จ');
-    if (body.ok === false) throw new Error(body.error || 'Apps Script ตอบกลับผิดรูปแบบ');
-    for (const got of (body.files || [])) {
-      const f = fileById(got.id);
-      if (!f) continue;
-      const problems = validatePeriod(got);
-      if (problems.length) {
-        toast(`⚠️ ข้อมูล "${got.label || got.name}" มีปัญหา: ${problems.join(' · ')}`, 'warn', 9000);
-        console.warn('[validatePeriod]', got.label, problems);
-        continue;                      // ไม่เอาข้อมูลที่รูปแบบผิดเข้าระบบ ดีกว่าแสดงตัวเลขผิด
-      }
-      Object.assign(f, got);
-      f.agg = aggregate(f);
-      f.loaded = true;
-      fetched++;
-      cachePut(cacheKey(f), got);
-      if (Array.isArray(got.notes) && got.notes.length) {
-        toast(`ℹ️ ${got.label}: ${got.notes.join(' · ')}`, 'warn', 8000);
-      }
-    }
-    for (const bad of (body.failed || [])) {
-      toast(`❌ อ่าน "${bad.name || bad.id}" ไม่สำเร็จ: ${String(bad.error).slice(0, 120)}`, 'error', 8000);
-    }
+function applyPeriod(f, got, fromCache) {
+  /* ไม่ใช้ Object.assign ทับทั้งก้อน: ป้ายชื่อ/เดือน/ปีให้ยึดจากรายการ (list) เป็นหลัก
+     แต่ updated ต้องเป็นของข้อมูลที่ได้มาจริง เพื่อให้คีย์แคชตรงกับเนื้อข้อมูล */
+  f.days = got.days; f.gates = got.gates;
+  f.sheetErrors = got.sheetErrors || []; f.notes = got.notes || [];
+  f.dayIssues = got.dayIssues || []; f.emptyDays = got.emptyDays || [];
+  if (got.updated) f.updated = got.updated;
+  if (!f.month && got.month) f.month = got.month;
+  if (!f.year && got.year) f.year = got.year;
+  f.agg = aggregate(f);
+  f.loaded = true; f.fromCache = !!fromCache; f.loadError = null;
+}
+
+async function ensurePeriods(ids, onProgress) {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  const waits = [], need = [];
+  for (const id of uniq) {
+    const f = fileById(id);
+    if (!f || f.loaded) continue;
+    if (_inflight.has(id)) { waits.push(_inflight.get(id)); continue; }
+    need.push(f);
   }
-  return { fetched, cached: ids.length - fetched };
+  if (!need.length) { await Promise.allSettled(waits); return { fetched: 0, cached: uniq.length }; }
+
+  // ลงทะเบียนคำขอไว้ก่อน แล้วค่อยทำงาน — คำขอซ้อนที่ตามมาจะรอผลเดียวกัน
+  let release;
+  const job = new Promise(r => { release = r; });
+  need.forEach(f => _inflight.set(f.id, job));
+  let fetched = 0, cached = 0;
+  try {
+    // 1) IndexedDB ในเครื่อง
+    const net = [];
+    for (const f of need) {
+      const hit = await cacheGet(cacheKey(f));
+      if (hit && !validatePeriod(hit).length) { applyPeriod(f, hit, true); cached++; }
+      else net.push(f);
+    }
+    // 2) Apps Script
+    if (net.length) fetched = await fetchPeriods(net, onProgress);
+  } finally {
+    need.forEach(f => _inflight.delete(f.id));
+    release();
+  }
+  await Promise.allSettled(waits);
+  return { fetched, cached };
+}
+
+/** ดึงจาก Apps Script — คืนจำนวนเดือนที่ได้ข้อมูล โยน error ถ้าล้มทั้งหมด */
+async function fetchPeriods(list, onProgress) {
+  const modern = (state.meta.version || 0) >= 54;
+  const groups = [];
+  if (modern) {
+    const ready = list.filter(f => f.ready), heavy = list.filter(f => !f.ready);
+    for (let i = 0; i < ready.length; i += FETCH.readyBatch) groups.push(ready.slice(i, i + FETCH.readyBatch));
+    heavy.forEach(f => groups.push([f]));
+  } else {
+    for (let i = 0; i < list.length; i += FETCH.legacyChunk) groups.push(list.slice(i, i + FETCH.legacyChunk));
+  }
+  const errors = [];
+  let got = 0, doneGroups = 0;
+  const label = g => g.map(f => f.label).join(', ');
+  const runGroup = async (g) => {
+    let pend = g.slice();
+    for (let round = 0; pend.length && round < 6; round++) {
+      if (onProgress) onProgress(label(pend) + (groups.length > 1 ? ` (${doneGroups + 1}/${groups.length})` : ''));
+      const body = await gasCall({ mode: 'summary', ids: pend.map(f => f.id).join('|') }, {
+        timeout: FETCH.timeout, hint: 'เดือนที่ยังไม่มีแคชต้องอ่านทั้ง 30 ชีต อาจใช้เวลาสักครู่',
+        onRetry: () => onProgress && onProgress(label(pend) + ' (ลองใหม่)'),
+      });
+      const back = new Set();
+      for (const item of (body.files || [])) {
+        const f = pend.find(x => x.id === item.id);
+        if (!f) continue;
+        back.add(f.id);
+        const problems = validatePeriod(item);
+        if (problems.length) {
+          f.loadError = 'ข้อมูลผิดรูปแบบ: ' + problems.join(' · ');
+          errors.push(`${f.label}: ${f.loadError}`);
+          continue;                        // ไม่เอาข้อมูลรูปแบบผิดเข้าระบบ ดีกว่าแสดงตัวเลขผิด
+        }
+        applyPeriod(f, item, false);
+        f.ready = true;
+        got++;
+        cachePut(cacheKey(f), item, `:${f.id}:`);
+        if (Array.isArray(item.notes) && item.notes.length) console.info('[notes]', f.label, item.notes);
+      }
+      for (const bad of (body.failed || [])) {
+        const f = pend.find(x => x.id === bad.id) || pend.find(x => x.name === bad.name);
+        if (f) { back.add(f.id); f.loadError = String(bad.error || 'อ่านไม่สำเร็จ'); }
+        errors.push(`${f ? f.label : (bad.name || bad.id)}: ${String(bad.error || '').slice(0, 140)}`);
+        state.meta.failed = (state.meta.failed || []).concat([{ name: f ? f.label : (bad.name || bad.id), error: bad.error }]);
+      }
+      const pendingIds = new Set(body.pending || []);
+      /* เดือนที่ขอไปแต่ไม่อยู่ทั้งใน files, failed และ pending = หายระหว่างทาง
+         เดิมเดือนนั้นจะค้างสถานะ "ยังไม่โหลด" เงียบ ๆ ตอนนี้แจ้งชัดเจน */
+      for (const f of pend) {
+        if (!back.has(f.id) && !pendingIds.has(f.id)) {
+          f.loadError = 'สคริปต์ไม่ได้ส่งข้อมูลเดือนนี้กลับมา';
+          errors.push(`${f.label}: ${f.loadError}`);
+        }
+      }
+      pend = pend.filter(f => pendingIds.has(f.id));
+    }
+    doneGroups++;
+  };
+  // รันขนาน แต่จำกัดจำนวนคำขอพร้อมกัน (สคริปต์รุ่นเก่าทำทีละชุด)
+  const width = modern ? FETCH.parallel : 1;
+  let idx = 0, firstErr = null;
+  const worker = async () => {
+    while (idx < groups.length) {
+      const g = groups[idx++];
+      try { await runGroup(g); }
+      catch (e) { firstErr = firstErr || e; g.forEach(f => { if (!f.loaded) f.loadError = e.message; }); }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, groups.length) }, worker));
+  if (errors.length) {
+    toast(`⚠️ อ่านข้อมูลไม่สำเร็จ ${errors.length} รายการ:\n• ${errors.slice(0, 3).join('\n• ')}${errors.length > 3 ? '\n…' : ''}`, 'warn', 10000);
+  }
+  if (firstErr && !got) throw firstErr;     // ล้มทั้งหมด → ให้ผู้เรียกแสดงสถานะ error
+  if (firstErr) toast('⚠️ ' + firstErr.message, 'warn', 8000);
+  return got;
+}
+
+/* =====================================================================
+   รวมรายการใหม่กับข้อมูลที่โหลดไว้แล้ว
+   ---------------------------------------------------------------------
+   กดซิงค์แล้วไม่ต้องโหลดทุกเดือนใหม่: เดือนที่ไฟล์ไม่ถูกแก้ไข (updated เท่าเดิม)
+   ใช้ข้อมูลเดิมในหน่วยความจำต่อได้เลย เฉพาะเดือนที่ถูกแก้ไขจึงดึงใหม่
+   ===================================================================== */
+function mergeList(list) {
+  const old = new Map(state.files.map(f => [f.id, f]));
+  return list.map(n => {
+    const o = old.get(n.id);
+    if (o && o.loaded && o.updated === n.updated) {
+      o.label = n.label; o.name = n.name; o.month = n.month || o.month; o.year = n.year || o.year; o.ready = n.ready;
+      return o;
+    }
+    return n;
+  });
 }
 
 /** เรียกตอนเปิดแอปและตอนกดซิงค์ */
+let _loadSeq = 0;
 async function loadFromDrive({ silent = false, force = false } = {}) {
-  /* ปุ่มซิงค์และปุ่ม "ลองใหม่" ต้องสั่งงานได้เสมอ
-     เดิมถ้าการโหลดรอบแรกยังค้างอยู่ (เช่นรอหมดเวลา 45 วินาที) การกดปุ่มจะถูกเมินทั้งหมด
-     ผู้ใช้จึงรู้สึกว่า "กดแล้วไม่มีอะไรเกิดขึ้น" */
   if (state.loading && !force) {
     toast('กำลังโหลดอยู่ กรุณารอสักครู่...', 'warn', 2500);
     return;
   }
+  /* เลขลำดับการโหลด: ถ้าผู้ใช้กดซิงค์ซ้ำระหว่างที่รอบก่อนยังไม่เสร็จ
+     ผลของรอบเก่าที่มาถึงทีหลังต้องไม่ทับข้อมูลของรอบใหม่ */
+  const seq = ++_loadSeq;
+  const stale = () => seq !== _loadSeq;
   state.loading = true;
   const t0 = performance.now();
-  setConn('busy', 'กำลังอ่านรายชื่อ...');
+  let usedCache = false;
+
+  /* เปิดแอปครั้งถัดไป: แสดงจากแคชในเครื่องก่อนทันที แล้วค่อยตรวจของใหม่จาก Drive
+     ผู้ใช้เห็นแดชบอร์ดภายในเสี้ยววินาที แทนที่จะรอรายชื่อจากสคริปต์ทุกครั้ง */
+  if (!state.files.length && !force) {
+    const snap = await cacheGet(LIST_KEY);
+    if (snap && Array.isArray(snap.files) && snap.files.length && !stale()) {
+      state.meta = { ...state.meta, ...(snap.meta || {}), failed: [] };
+      state.files = snap.files.map(f => ({ ...f }));
+      pickDefaults();
+      try {
+        // ใช้เฉพาะแคชในเครื่อง ไม่ยิงเครือข่ายในขั้นนี้
+        for (const id of [state.a, state.b]) {
+          const f = fileById(id);
+          if (!f || f.loaded) continue;
+          const hit = await cacheGet(cacheKey(f));
+          if (hit && !validatePeriod(hit).length) applyPeriod(f, hit, true);
+        }
+      } catch {}
+      if (!stale() && A()) {
+        usedCache = true;
+        renderSelectors(); renderAll();
+        setConn('busy', 'แสดงจากแคช · กำลังตรวจข้อมูลใหม่...');
+      }
+    }
+  }
+  if (!usedCache) setConn('busy', 'กำลังอ่านรายชื่อ...');
+
   try {
     state.loadError = null;
-    const list = await listPeriods();
+    let list;
+    try {
+      list = await listPeriods(force);
+    } catch (err) {
+      // ติดต่อสคริปต์ไม่ได้ แต่มีข้อมูลจากแคชแสดงอยู่แล้ว → ทำงานต่อแบบออฟไลน์
+      if (usedCache && !stale()) {
+        setConn('error', 'ออฟไลน์ · แสดงข้อมูลจากแคช');
+        toast(`⚠️ ติดต่อ Apps Script ไม่ได้ — กำลังแสดงข้อมูลที่บันทึกไว้ในเครื่อง\n(${err.message})`, 'warn', 9000);
+        state.loadError = null;
+        return;
+      }
+      throw err;
+    }
+    if (stale()) return;
     if (!list.length) { handleEmpty(); return; }
 
-    // เก็บเฉพาะ metadata ไว้ก่อน (ยังไม่มี .days) เพื่อให้เมนูเลือกช่วงใช้ได้ทันที
-    state.files = list;
+    state.files = mergeList(list);
     pickDefaults();
     renderSelectors();
 
-    setConn('busy', 'กำลังดึงข้อมูลช่วงที่เลือก...');
-    await ensurePeriods([state.a, state.b], lbl => setConn('busy', 'กำลังอ่าน ' + lbl));
+    if (!usedCache) setConn('busy', 'กำลังดึงข้อมูลช่วงที่เลือก...');
+    await ensurePeriods([state.a, state.b], lbl => { if (!stale()) setConn('busy', 'กำลังอ่าน ' + lbl); });
+    if (stale()) return;
     await resolveEmptySelection();
+    if (stale()) return;
+
+    const a = fileById(state.a);
+    if (a && !a.loaded) throw new GasError(a.loadError || `โหลดข้อมูล ${a.label} ไม่สำเร็จ`, 'LOAD');
 
     state.lastSync = Date.now();
     const ms = Math.round(performance.now() - t0);
     setConn('ok', `${list.length} ช่วง · ${(ms / 1000).toFixed(1)} วิ`);
     renderAll();
-    prefetchRecent();              // อุ่นแคชเดือนย้อนหลังไว้เบื้องหลัง
-    warmExportLibs();              // อุ่นไลบรารีส่งออกไว้ด้วย กดปุ่มแล้วจะได้ไฟล์ทันที
-    if (!silent) {
+    /* อุ่นแคชหลังปลดสถานะ loading แล้วเท่านั้น — เดิมเรียกตรงนี้ขณะ state.loading ยังเป็น true
+       ตัวอุ่นแคชจึงเห็นว่า "ผู้ใช้กำลังสั่งงาน" แล้วหยุดทันที ไม่เคยอุ่นได้จริงสักเดือน */
+    setTimeout(() => { if (!stale()) prefetchRecent(); }, 400);
+    warmExportLibs();
+    if (!silent && !usedCache) {
       toast(`พร้อมใช้งาน · มีข้อมูล ${list.length} เดือน (${list[0].label} – ${list[list.length - 1].label})\n` +
             `โหลดช่วงที่เลือกแล้ว ใช้เวลา ${(ms / 1000).toFixed(1)} วินาที`, 'ok', 6000);
+    }
+    if (force && !silent) toast(`ซิงค์เรียบร้อย · ${(ms / 1000).toFixed(1)} วินาที`, 'ok', 3500);
+    if (state.meta.version && state.meta.version < 54 && !store('sbk50.v54hint')) {
+      store('sbk50.v54hint', '1');
+      toast('ℹ️ สคริปต์ที่ Deploy อยู่เป็นรุ่น ' + state.meta.version + ' — อัปเดตเป็น v54 จะโหลดเร็วขึ้นและอ่านไฟล์ .xlsx ได้ทุกกรณี (ดูวิธีในหน้าตั้งค่า)', 'warn', 12000);
     }
     reportSheetErrors();
     reportIntegrity();
   } catch (err) {
+    if (stale()) return;
     console.error('[loadFromDrive]', err);
-    setConn('error', 'เชื่อมต่อไม่สำเร็จ');
-    state.loadError = err.message;     // ให้หน้าจอแสดงสาเหตุ แทนที่จะค้างที่ "กำลังโหลด"
-    renderAll();
-    if (!silent) toast('❌ ' + err.message, 'error', 9000);
+    if (usedCache) {
+      setConn('error', 'โหลดใหม่ไม่สำเร็จ · แสดงจากแคช');
+      toast('⚠️ ' + err.message + '\n(ยังแสดงข้อมูลที่บันทึกไว้ในเครื่อง)', 'warn', 9000);
+    } else {
+      setConn('error', 'เชื่อมต่อไม่สำเร็จ');
+      state.loadError = err.message;
+      renderAll();
+      if (!silent) toast('❌ ' + err.message, 'error', 9000);
+    }
   } finally {
-    state.loading = false;
-    updateConnSummary();
+    if (!stale()) {
+      state.loading = false;
+      updateConnSummary();
+      if (_pendingSelect) {
+        const q = _pendingSelect; _pendingSelect = null;
+        selectPeriod(q.slot, q.id);
+      }
+    }
   }
 }
 
@@ -2673,34 +3752,38 @@ async function loadFromDrive({ silent = false, force = false } = {}) {
    ในโฟลเดอร์มีไฟล์แม่แบบของเดือนที่ยังมาไม่ถึงเตรียมไว้ล่วงหน้า (ถึง ธ.ค. 2569)
    ไฟล์พวกนี้มี 30–31 ชีตแต่ยังไม่มีตัวเลข ถ้าเลือกเป็นช่วงหลักโดยอัตโนมัติ
    แดชบอร์ดจะขึ้น 0 ทั้งหน้าและ -100% ซึ่งดูเหมือนระบบพัง ทั้งที่ข้อมูลปกติ
-   จึงต้องถอยไปเดือนก่อนหน้าจนเจอเดือนที่มีข้อมูล
    ===================================================================== */
 async function resolveEmptySelection() {
   const hasData = id => { const f = fileById(id); return !!(f && f.loaded && f.agg && f.agg.hasData); };
 
-  // --- ช่วงหลัก ---
+  // --- ช่วงหลัก: ถอยได้สูงสุด 8 เดือน ข้ามเดือนที่โหลดไม่สำเร็จด้วย ---
   let guard = 0, movedA = false;
+  const from = fileById(state.a);
   while (guard++ < 8 && state.a && !hasData(state.a)) {
-    movedA = true;
     const i = state.files.findIndex(f => f.id === state.a);
     if (i <= 0) break;
-    const cur = fileById(state.a), prev = state.files[i - 1];
-    toast(`ℹ️ ${cur.label} ยังไม่มีข้อมูล — เปลี่ยนช่วงหลักไปที่ ${prev.label}`, 'warn', 7000);
-    state.a = prev.id; store(LS.selA, state.a);
+    movedA = true;
+    state.a = state.files[i - 1].id;
     await ensurePeriods([state.a]);
+  }
+  if (movedA) {
+    if (hasData(state.a)) {
+      store(LS.selA, state.a);
+      toast(`ℹ️ ${from ? from.label : ''} ยังไม่มีข้อมูล — แสดง ${fileById(state.a).label} แทน`, 'warn', 7000);
+    } else if (from) {
+      state.a = from.id;           // ถอยแล้วก็ไม่เจอ — คืนค่าเดิม ให้หน้าจอบอกว่า "ยังไม่มีข้อมูล"
+    }
   }
 
   // --- ช่วงฐาน: พยายามใช้เดือนเดียวกันของปีก่อน (YoY) ที่มีข้อมูล ---
-  /* ถ้าช่วงหลักถูกเลื่อนอัตโนมัติ ช่วงฐานต้องเลื่อนตามด้วย
-     ไม่งั้นจะกลายเป็นเทียบ พ.ย.2569 กับ ธ.ค.2568 ซึ่งคนละเดือนและคนละจำนวนวัน */
   const a = fileById(state.a);
   if (a && (movedA || !hasData(state.b) || state.b === state.a)) {
     const yoy = state.files.find(f => f.month === a.month && f.year === a.year - 1);
     const i = state.files.findIndex(f => f.id === a.id);
     const candidates = [yoy, state.files[i - 1], state.files[i - 2]].filter(Boolean);
+    await ensurePeriods(candidates.map(c => c.id).filter(id => id !== state.a));
     for (const c of candidates) {
       if (c.id === state.a) continue;
-      await ensurePeriods([c.id]);
       if (hasData(c.id)) { state.b = c.id; store(LS.selB, state.b); break; }
     }
   }
@@ -2709,20 +3792,27 @@ async function resolveEmptySelection() {
 /* =====================================================================
    อุ่นแคชเบื้องหลัง
    ---------------------------------------------------------------------
-   ผู้ใช้ไม่ควรต้องรอทุกครั้งที่เลือกเดือนใหม่ หลังเปิดระบบเสร็จแล้ว
-   ระบบจะทยอยดึงเดือนย้อนหลังเก็บไว้เงียบ ๆ ทีละชุดเล็ก ๆ
-   โดยหยุดทันทีเมื่อผู้ใช้สั่งงานอื่น เพื่อไม่ให้แย่งคิวกับสิ่งที่ผู้ใช้กำลังรอ
+   หลังเปิดระบบเสร็จ ทยอยดึงเดือนย้อนหลังเก็บไว้เงียบ ๆ ให้เลือกเดือนอื่นได้ทันที
+   • เดือนที่สคริปต์มีแคชแล้ว (ready) ดึงได้ถูกมาก — ดึงย้อนหลัง 13 เดือน (พอสำหรับ YoY)
+   • เดือนที่ต้องอ่านชีตใหม่ ดึงแค่ 6 เดือนล่าสุด ไม่ให้เปลืองโควตาสคริปต์
+   หยุดทันทีเมื่อผู้ใช้สั่งงาน เพื่อไม่แย่งคิวกับสิ่งที่ผู้ใช้กำลังรอ
    ===================================================================== */
-const PREFETCH_MONTHS = 6;
+const PREFETCH = { ready: 13, heavy: 6 };
 let _prefetching = false;
 async function prefetchRecent() {
   if (_prefetching) return;
   _prefetching = true;
   try {
-    const usable = state.files.filter(f => !isFuturePeriod(f) && !f.loaded);
-    const targets = usable.slice(-PREFETCH_MONTHS).reverse();
-    for (const f of targets) {
-      if (state.loading) break;                 // ผู้ใช้สั่งงานอยู่ — หลีกทางให้ก่อน
+    const usable = state.files.filter(f => !isFuturePeriod(f) && !f.loaded && !f.loadError);
+    const recent = usable.slice(-PREFETCH.ready).reverse();
+    const ready = recent.filter(f => f.ready);
+    const heavy = recent.filter(f => !f.ready).slice(0, PREFETCH.heavy);
+    if (ready.length && !state.loading) {
+      try { await ensurePeriods(ready.map(f => f.id)); renderSelectors(); }
+      catch (e) { console.warn('[prefetch]', e.message); }
+    }
+    for (const f of heavy) {
+      if (state.loading) break;
       try { await ensurePeriods([f.id]); renderSelectors(); }
       catch (e) { console.warn('[prefetch]', f.label, e.message); break; }
       await new Promise(r => setTimeout(r, 250));
@@ -2737,14 +3827,16 @@ async function selectPeriod(slot, id) {
   state[slot] = id;
   store(slot === 'a' ? LS.selA : LS.selB, id);
   const f = fileById(id);
-  if (f && f.loaded) { renderAll(); return; }        // โหลดแล้ว แสดงได้ทันที
-  if (state.loading) { _pendingSelect = { slot, id }; return; }
+  if (f && f.loaded) { renderAll(); return; }
+  if (state.loading) { _pendingSelect = { slot, id }; renderAll(); return; }
   state.loading = true;
+  if (f) f.loadError = null;                         // เลือกใหม่ = ให้โอกาสลองโหลดอีกครั้ง
+  renderAll();                                        // แสดงสถานะ "กำลังโหลด" ทันที
   setConn('busy', `กำลังอ่าน ${f ? f.label : ''}...`);
   try {
-    await ensurePeriods([id]);
+    await ensurePeriods([id], lbl => setConn('busy', 'กำลังอ่าน ' + lbl));
+    if (f && !f.loaded) throw new GasError(f.loadError || `โหลดข้อมูล ${f.label} ไม่สำเร็จ`, 'LOAD');
     setConn('ok', `${state.files.length} ช่วง`);
-    renderAll();
     reportSheetErrors();
     reportIntegrity();
   } catch (err) {
@@ -2753,11 +3845,11 @@ async function selectPeriod(slot, id) {
     toast('❌ ' + err.message, 'error', 9000);
   } finally {
     state.loading = false;
+    renderAll();
     updateConnSummary();
-    // มีคำขอค้างระหว่างที่กำลังโหลด → ทำต่อให้
     if (_pendingSelect) {
       const q = _pendingSelect; _pendingSelect = null;
-      if (!fileById(q.id)?.loaded) selectPeriod(q.slot, q.id);
+      if (!fileById(q.id)?.loaded) selectPeriod(q.slot, q.id); else renderAll();
     }
   }
 }
@@ -2813,15 +3905,37 @@ function integrityIssues(f) {
   const bogus = (f.synthetic ? (f.invalidDates || []) :
     g.rows.filter(r => r.unknown && f.year && f.month).map(r => `${r.d} ${monthTH(f.month)} ${f.year}`));
   if (bogus.length) out.push(`พบข้อมูลของวันที่ที่ไม่มีอยู่จริงในปฏิทิน ${bogus.length} วัน (${bogus.slice(0, 3).join(', ')}) — ${f.synthetic ? 'ไม่ได้นำมานับในรายงานนี้' : 'ควรตรวจสอบไฟล์ต้นทาง'}`);
-  // 6) วันที่ไม่มีข้อมูลในช่วงที่ควรมีแล้ว
-  if (g.emptyDayCount > 0 && g.days > 0) out.push(`มีวันที่ยังไม่มีข้อมูล ${g.emptyDayCount} วัน`);
+  // 5.2) ปีที่ยังไม่มีตารางวันหยุดทางจันทรคติ — ค่าเฉลี่ยวันหยุด/วันธรรมดาอาจคลาดเล็กน้อย
+  const yrs = [...new Set(g.rows.map(r => r.y).filter(Boolean))].filter(y => !LUNAR_YEARS.includes(y));
+  if (yrs.length) out.push(`ยังไม่มีตารางวันพระใหญ่ของปี ${yrs.join(', ')} — วันมาฆะ/วิสาขะ/อาสาฬหะ/เข้าพรรษาถูกนับเป็นวันธรรมดา`);
+  // 6) วันที่ขาดหายระหว่างวันที่มีข้อมูล (ชีตหาย/ยังไม่กรอก) — ทำให้ยอดรวมต่ำกว่าจริง
+  /* เดิมนับจาก "ชีตที่ว่าง" ที่สคริปต์ส่งมา แต่สคริปต์ v51 ขึ้นไปตัดวันว่างทิ้งก่อนส่ง
+     การตรวจนี้จึงไม่เคยทำงานจริง ตอนนี้เทียบกับปฏิทินโดยตรง ครอบคลุมทั้งชีตว่างและชีตที่หายไป */
+  const cov = coverageOf(f);
+  if (cov && cov.gaps.length) {
+    const show = cov.gaps.slice(0, 4).map(o => dateTH(o, false)).join(', ');
+    out.push(`ขาดข้อมูล ${cov.gaps.length} วัน (${show}${cov.gaps.length > 4 ? ' …' : ''}) — ยอดรวมของช่วงนี้จึงต่ำกว่าความเป็นจริง ให้พิจารณาค่าเฉลี่ยต่อวันประกอบ`);
+  }
+  // 7) เดือนที่โหลดไม่สำเร็จ / ไม่มีไฟล์ (เฉพาะรายงานที่ประกอบจากหลายเดือน)
+  if (f.synthetic && (f.missingFiles || []).length) out.push(`โหลดข้อมูลไม่สำเร็จ: ${f.missingFiles.join(', ')} — ไม่ได้นับรวมในช่วงนี้`);
+  if (f.synthetic && (f.noFileMonths || []).length) out.push(`ไม่พบไฟล์ข้อมูลของ ${f.noFileMonths.slice(0, 4).join(', ')}${f.noFileMonths.length > 4 ? ' …' : ''}`);
+  // 8) ยอดในช่องสรุปของชีตไม่ตรงกับผลรวมของตารางในชีตเดียวกัน (ตรวจโดยสคริปต์ v54 ทุกวัน)
+  const srcFiles = f.synthetic ? (f.sources || []).map(fileById).filter(Boolean) : [f];
+  const lo = f.synthetic ? ymdKey(f.from) : 0, hi = f.synthetic ? ymdKey(f.to) : Infinity;
+  const di = srcFiles.flatMap(s => (s.dayIssues || [])
+    .filter(x => { const k = ymdKey({ y: s.year, m: s.month, d: x.d }); return k >= lo && k <= hi; })
+    .map(x => `${x.d} ${monthTH(s.month)}: ${x.msg}`));
+  if (di.length) out.push(`ยอดในช่องสรุปของชีตไม่ตรงกับผลรวมรายประตู/รายชั่วโมง ${di.length} รายการ (เช่น ${di[0]}) — ควรตรวจสูตรในไฟล์ต้นทาง`);
+  // 9) วันที่ช่องสรุปว่าง ระบบใช้ผลรวมรายชั่วโมงแทน — ไม่ผิด แต่ควรทราบ
+  const fb = srcFiles.flatMap(s => (s.notes || []).filter(n => /ใช้ผลรวมรายชั่วโมงแทน/.test(n)));
+  if (fb.length) out.push(fb[0].replace('ช่องสรุปยอดว่าง', 'ช่องสรุปยอดในชีตว่าง ระบบ'));
   return out;
 }
 
 /** แจ้งเตือนความไม่สอดคล้องของช่วงที่กำลังแสดงอยู่ */
 function reportIntegrity() {
   for (const f of [A(), B()].filter(Boolean)) {
-    const iss = integrityIssues(f).filter(x => !x.startsWith('มีวันที่ยังไม่มีข้อมูล'));
+    const iss = integrityIssues(f);
     if (iss.length) {
       console.warn('[integrity]', f.label, iss);
       toast(`⚠️ ตรวจพบความไม่สอดคล้องใน ${f.label}:\n• ${iss.slice(0, 3).join('\n• ')}`, 'warn', 10000);
@@ -2846,7 +3960,12 @@ function updateConnSummary() {
   if (!el) return;
   const m = state.meta;
   const L = [];
-  L.push(`เวอร์ชันสคริปต์: ${m.version || '—'}${m.version && m.version < 50 ? '  ⚠️ เป็นเวอร์ชันเก่า ควร Deploy ใหม่' : ''}`);
+  L.push(`เวอร์ชันสคริปต์: ${m.version || '—'}${m.version && m.version < 54 ? '  ⚠️ เป็นรุ่นเก่า — อัปเดตเป็น v54 จะเร็วขึ้นและอ่าน .xlsx ได้ทุกกรณี' : ''}`);
+  if (m.services) {
+    const sv = m.services;
+    L.push(`บริการเสริม: Drive API ${sv.driveApi ? '✅ v' + sv.driveApiVersion : '❌ ยังไม่เปิด (จำเป็นถ้ามีไฟล์ .xlsx)'} · ` +
+           `Sheets API ${sv.sheetsApi ? '✅' : '⚪ ยังไม่เปิด (เปิดแล้วอ่านเร็วขึ้น)'}`);
+  }
   if (m.runAs) L.push(`รันในนามบัญชี: ${m.runAs}`);
   if (m.folders.length) {
     L.push('ผลต่อโฟลเดอร์:');
@@ -2861,11 +3980,14 @@ function updateConnSummary() {
     L.push(`พบช่วงข้อมูล ${state.files.length} เดือน (${state.files[0].label} – ${state.files[state.files.length - 1].label})`);
     L.push(`อ่านตัวเลขแล้ว ${loaded.length} ช่วง:`);
     loaded.forEach(f => L.push(`   • ${f.label} — ${f.days.length} วัน, ${(f.gates || []).length} ประตู${f.fromCache ? ' (จากแคชในเครื่อง)' : ''}`));
+    const rdy = state.files.filter(f => f.ready).length;
+    if (m.version >= 54) L.push(`เดือนที่สคริปต์เตรียมแคชไว้แล้ว: ${rdy}/${state.files.length}${rdy < state.files.length ? ' (รัน installWarmTrigger เพื่อให้ครบเอง)' : ''}`);
+    const errs = state.files.filter(f => f.loadError);
+    if (errs.length) { L.push('เดือนที่โหลดไม่สำเร็จ:'); errs.forEach(f => L.push(`   ❌ ${f.label}: ${String(f.loadError).slice(0, 90)}`)); }
   }
-  if (m.failed && m.failed.length) {
-    L.push('ไฟล์ที่อ่านไม่สำเร็จ:');
-    m.failed.forEach(f => L.push(`   ❌ ${f.name}: ${String(f.error).slice(0, 80)}`));
-  }
+  const skipDup = (m.skipped || []).filter(s => /ซ้ำ/.test(s.reason || ''));
+  if (skipDup.length) { L.push('ไฟล์ที่ข้าม (ซ้ำเดือนเดียวกัน):'); skipDup.slice(0, 5).forEach(s => L.push(`   • ${s.name}`)); }
+
   if (state.lastSync) L.push(`ซิงค์ล่าสุด: ${new Date(state.lastSync).toLocaleString('th-TH')}`);
   /* สถานะไลบรารีภายนอก — ถ้าเครือข่ายปิดกั้น CDN ปุ่มส่งออกจะใช้ไม่ได้
      ผู้ใช้ควรเห็นสาเหตุจากตรงนี้ได้ก่อน ไม่ต้องรอให้กดปุ่มแล้วขึ้น error */
@@ -2902,8 +4024,18 @@ async function diagnose() {
   push('⏳ ขั้น 3: กำลังติดต่อ Apps Script...');
   let body;
   try {
-    body = await jsonp(buildUrl({ mode: 'diag' }), 30000);
-    out.pop(); push('✅ ขั้น 3: Apps Script ตอบกลับแล้ว');
+    /* ping ก่อน — ไม่แตะ Drive จึงตอบเร็ว แยกปัญหา "Deploy/สิทธิ์ Web App" ออกจาก "สิทธิ์โฟลเดอร์" ได้ชัด */
+    const t0 = performance.now();
+    const ping = await jsonp(buildUrl({ mode: 'ping' }), 20000);
+    out.pop(); push(`✅ ขั้น 3: Apps Script ตอบกลับใน ${Math.round(performance.now() - t0)} ms (สคริปต์ v${ping.version || '?'})`);
+    if (ping.services) {
+      const sv = ping.services;
+      push(`   Drive API: ${sv.driveApi ? 'เปิดแล้ว (v' + sv.driveApiVersion + ')' : '❌ ยังไม่เปิด — ไฟล์ .xlsx จะอ่านไม่ได้'}`);
+      push(`   Sheets API: ${sv.sheetsApi ? 'เปิดแล้ว' : 'ยังไม่เปิด — ไม่บังคับ แต่เปิดแล้วอ่านเดือนใหม่เร็วขึ้นหลายเท่า'}`);
+    }
+    push('⏳ ขั้น 4: กำลังสแกนโฟลเดอร์...');
+    body = await jsonp(buildUrl({ mode: 'diag' }), 45000);
+    out.pop();
   } catch (e) {
     out.pop();
     push('❌ ขั้น 3: ติดต่อ Apps Script ไม่สำเร็จ');
@@ -2917,8 +4049,8 @@ async function diagnose() {
 
   if (body.ok === false) { push('❌ ขั้น 4: สคริปต์แจ้ง error — ' + body.error); return; }
   if (body.runAs) push(`👤 สคริปต์รันในนามบัญชี: ${body.runAs}`);
-  if (!body.version || body.version < 50) {
-    push('⚠️ สคริปต์ที่ deploy อยู่เป็นเวอร์ชันเก่า — คัดลอกโค้ด v50 ไปวางทับแล้ว Deploy ใหม่');
+  if (!body.version || body.version < 54) {
+    push('⚠️ สคริปต์ที่ deploy อยู่เป็นรุ่นเก่า — คัดลอกโค้ด v54 ด้านล่างไปวางทับแล้ว Deploy ใหม่');
   }
 
   push('📂 ผลต่อโฟลเดอร์:');
@@ -3215,6 +4347,10 @@ function compareKind(a, b) {
   if (!a || !b) return '';
   if (a.id === b.id) return 'ช่วงเดียวกัน';
   if (a.synthetic && a.cmpKind) return a.cmpKind;     // ช่วงรายงานรายวัน/สัปดาห์/ปี กำหนดชนิดการเทียบไว้เอง
+  if (b.likeForLike) {
+    const k = compareKind(a, b.fullBase);
+    return k.replace(/\)$/, '') + (k.endsWith(')') ? ' · ช่วงเดียวกัน)' : ' · ช่วงเดียวกัน');
+  }
   if (!a.month || !a.year || !b.month || !b.year) return 'เทียบช่วง';
   if (a.month === b.month && a.year !== b.year) return 'YoY (ปีต่อปี)';
   /* เทียบเป็นจำนวนเดือนสะสม เพื่อให้ ธ.ค. ↔ ม.ค. ข้ามปีนับเป็น MoM ด้วย
@@ -3232,7 +4368,8 @@ function comparabilityNote(a, b) {
   if (!b.agg.days) return `⚠️ ${b.label} ยังไม่มีข้อมูล จึงเทียบไม่ได้`;
   const da = a.agg.days, db = b.agg.days;
   if (da === db) return `ทั้งสองช่วงมีข้อมูล ${da} วันเท่ากัน`;
-  return `⚠️ ${a.label} มี ${da} วัน แต่ ${b.label} มี ${db} วัน — ยอดรวมจึงเทียบกันตรง ๆ ไม่ได้ ให้ดูที่ "ค่าเฉลี่ยต่อวัน" แทน`;
+  return `⚠️ ${a.label} มี ${da} วัน แต่ ${b.label} มี ${db} วัน — ยอดรวมจึงเทียบกันตรง ๆ ไม่ได้ ให้ดูที่ "ค่าเฉลี่ยต่อวัน" แทน${
+    likeForLikeBase(a, b) !== b ? ' (หน้ารายงานจะเทียบกับวันที่ 1–' + likeForLikeBase(a, b).to.d + ' ของช่วงฐานให้อัตโนมัติ)' : ''}`;
 }
 
 
@@ -3287,6 +4424,11 @@ async function buildRange(from, to, meta, onProgress) {
   const files = filesInRange(from, to);
   if (!files.length) return null;
   await ensurePeriods(files.map(f => f.id), onProgress);
+  return assembleRange(files, from, to, meta);
+}
+
+/** ตัดต่อวันจากไฟล์ที่โหลดแล้วเป็นช่วงเดียว (ไม่ยิงเครือข่าย — เรียกซ้ำได้ทันที) */
+function assembleRange(files, from, to, meta) {
 
   /* รวมรายชื่อประตูจากทุกเดือนแบบจับคู่ "ตามชื่อ" ไม่ใช่ตามลำดับแถว
      ถ้าเดือนหนึ่งเพิ่มหรือย้ายประตู การรวมตามลำดับจะเอายอดของคนละประตูมาบวกกันเงียบ ๆ */
@@ -3331,8 +4473,75 @@ async function buildRange(from, to, meta, onProgress) {
     gates: gateNames, days, loaded: true,
     expectedDays: Math.round((toJs(to) - toJs(from)) / 864e5) + 1,
     invalidDates: invalid,
+    sources: files.filter(f => f.loaded).map(f => f.id),
+    /* เดือนในช่วงที่โหลดไม่สำเร็จ — เดิมถูกข้ามเงียบ ๆ (if !f.loaded continue)
+       รายงานรายปีจึงอาจขาดไปทั้งเดือนโดยไม่มีใครรู้ ตอนนี้จดไว้ให้ชั้นตรวจสอบแจ้งเตือน */
+    missingFiles: files.filter(f => !f.loaded).map(f => f.label),
+    noFileMonths: monthsWithoutFile(from, to),
   };
   p.agg = aggregate(p);
+  return p;
+}
+
+/** เดือนในช่วงที่ไม่มีไฟล์ข้อมูลเลย (นับถึงเดือนปัจจุบันเท่านั้น เดือนอนาคตไม่ถือว่าขาด) */
+function monthsWithoutFile(from, to) {
+  const c = currentPeriodBE();
+  const have = new Set(state.files.filter(f => f.year && f.month).map(f => f.year * 12 + f.month));
+  const out = [];
+  const hi = Math.min(to.y * 12 + to.m, c.year * 12 + c.month);
+  for (let k = from.y * 12 + from.m; k <= hi; k++) {
+    if (!have.has(k)) { const y = Math.floor((k - 1) / 12), m = k - y * 12; out.push(`${monthTH(m)} ${y}`); }
+  }
+  return out;
+}
+
+/**
+ * ความครบถ้วนของข้อมูลในช่วง
+ *   span  = จำนวนวันตั้งแต่วันแรกของช่วงถึงวันล่าสุดที่มีข้อมูล (วันที่ควรมีข้อมูลแล้ว)
+ *   gaps  = วันในช่วงนั้นที่ไม่มีข้อมูล (ชีตหาย หรือยังไม่ได้กรอก) — ทำให้ยอดรวมต่ำกว่าจริง
+ *   partial = ข้อมูลยังไม่ถึงวันสุดท้ายของงวด (งวดยังไม่ปิด → ตัวเลขเป็นข้อมูลเบื้องต้น)
+ * วันหลังวันล่าสุดที่มีข้อมูลไม่นับว่า "ขาด" เพราะอาจเป็นวันที่ยังมาไม่ถึง
+ */
+function coverageOf(f) {
+  if (!f || !f.agg) return null;
+  const rows = f.agg.rows.filter(r => !r.unknown && r.y && r.m);
+  let from, to;
+  if (f.synthetic) { from = f.from; to = f.to; }
+  else if (f.year && f.month) { from = { y: f.year, m: f.month, d: 1 }; to = { y: f.year, m: f.month, d: daysInMonth(f.year, f.month) }; }
+  else return { known: false, withData: f.agg.days, gaps: [], partial: false };
+  const full = Math.round((toJs(to) - toJs(from)) / 864e5) + 1;
+  if (!rows.length) return { known: true, from, to, full, span: 0, withData: 0, gaps: [], partial: true, last: null };
+  const have = new Set(rows.map(r => ymdKey({ y: r.y, m: r.m, d: r.d })));
+  const lr = rows[rows.length - 1], last = { y: lr.y, m: lr.m, d: lr.d };
+  const gaps = [];
+  for (let o = from, guard = 0; ymdKey(o) <= ymdKey(last) && guard < 400; o = addDays(o, 1), guard++) {
+    if (!have.has(ymdKey(o))) gaps.push(o);
+  }
+  const span = Math.round((toJs(last) - toJs(from)) / 864e5) + 1;
+  return { known: true, from, to, full, span, withData: rows.length, gaps, last, partial: ymdKey(last) < ymdKey(to) };
+}
+
+/**
+ * ช่วงฐานแบบ "ช่วงเดียวกัน" (like-for-like) สำหรับรายงานรายเดือน
+ * งวดปัจจุบันยังไม่ปิด (เช่นมีข้อมูลถึง 20 พ.ย.) แต่ช่วงฐานเป็นเดือนเต็ม (1–30 พ.ย. ปีก่อน)
+ * ค่าเฉลี่ยของสองช่วงไม่ได้มาจากวันชุดเดียวกัน — ปลายเดือนมีวันเงินเดือนออกและเทศกาล
+ * ซึ่งอยู่ฝั่งฐานฝั่งเดียว ทำให้ร้อยละเปลี่ยนแปลงเพี้ยน รายงานจึงตัดฐานให้เหลือวันที่ 1 ถึงวันเดียวกัน
+ */
+const _l4l = new Map();
+function likeForLikeBase(a, b) {
+  if (!a || !b || a.synthetic || b.synthetic || a.id === b.id || !b.year || !b.month) return b;
+  const cov = coverageOf(a);
+  if (!cov || !cov.known || !cov.partial || !cov.last) return b;
+  const cut = Math.min(cov.last.d, daysInMonth(b.year, b.month));
+  const bLast = b.agg.rows.length ? b.agg.rows[b.agg.rows.length - 1].d : 0;
+  if (bLast <= cut) return b;                                    // ฐานก็มีข้อมูลไม่เกินวันนั้นอยู่แล้ว
+  const key = `${a.id}:${a.updated}:${b.id}:${b.updated}:${cut}`;
+  if (_l4l.has(key)) return _l4l.get(key);
+  const p = assembleRange([b], { y: b.year, m: b.month, d: 1 }, { y: b.year, m: b.month, d: cut }, {
+    scope: 'month', label: `${b.label} (1–${cut} ${monthTH(b.month)} ช่วงเดียวกัน)`,
+  });
+  p.likeForLike = true; p.fullBase = b;
+  _l4l.clear(); _l4l.set(key, p);
   return p;
 }
 
@@ -3378,8 +4587,18 @@ async function buildReportPair(scope, anchor, onProgress) {
       scope, label: `สัปดาห์ ${rangeTH(s0, e0)}`,
       cmpKind: 'WoW (สัปดาห์ต่อสัปดาห์)', docSuffix: `W${s0.y}${String(wkNo).padStart(2, '0')}`,
     }, onProgress);
-    const s1 = addDays(s0, -7), e1 = addDays(s0, -1);
-    const b = await buildRange(s1, e1, { scope, label: `สัปดาห์ ${rangeTH(s1, e1)}` }, onProgress);
+    /* สัปดาห์ปัจจุบันยังไม่ครบ (เช่นมีข้อมูลจันทร์–ศุกร์) ต้องเทียบกับวันเดียวกันของสัปดาห์ก่อน
+       ไม่ใช่ทั้งสัปดาห์ — ไม่งั้นฝั่งฐานมีเสาร์-อาทิตย์ซึ่งคนมากกว่า ค่าเฉลี่ยจึงดูเหมือน "ลดลง" ทั้งที่ไม่ได้ลด */
+    let s1 = addDays(s0, -7), e1 = addDays(s0, -1), part = false;
+    const lastA = a && a.agg.hasData ? a.agg.rows[a.agg.rows.length - 1] : null;
+    if (lastA && ymdKey({ y: lastA.y, m: lastA.m, d: lastA.d }) < ymdKey(e0)) {
+      const n = Math.round((toJs({ y: lastA.y, m: lastA.m, d: lastA.d }) - toJs(s0)) / 864e5);
+      e1 = addDays(s1, n); part = true;
+    }
+    const b = await buildRange(s1, e1, {
+      scope, label: part ? `${rangeTH(s1, e1)} (${DOW_SHORT[toJs(s1).getDay()]}–${DOW_SHORT[toJs(e1).getDay()]} ช่วงเดียวกัน)` : `สัปดาห์ ${rangeTH(s1, e1)}`,
+    }, onProgress);
+    if (part && a) { a.cmpKind = 'WoW ช่วงวันเดียวกันของสัปดาห์ก่อน'; }
     return { a, b };
   }
   if (scope === 'year') {
@@ -3497,6 +4716,8 @@ function kpiVars(tone, icon) {
   const mask = iconMask(icon);
   return `--kpi-color:var(--m-${tone}-c);--kpi-soft:var(--m-${tone}-s);` +
          `--kpi-ink:var(--m-${tone}-i);--kpi-glow:var(--m-${tone}-g);` +
+         // สีพื้นกระจกและขอบประจำประเภท (ธีม Glass Ocean) — กำหนดค่าไว้ใน CSS ทั้งสองโหมด
+         `--kpi-tint:var(--m-${tone}-t);--kpi-edge:var(--m-${tone}-e);` +
          (mask ? `--kpi-mask:${mask};` : '');
 }
 
@@ -3684,6 +4905,24 @@ function animateNumbers() {
   window.addEventListener('blur', () => { reset(cur); cur = null; });
 })();
 
+/** คำทักทายตามช่วงเวลาของวัน ใช้เป็นหัวหน้าภาพรวม (แบบ "Good afternoon" ในวิดีโออ้างอิง) */
+function greetingText(d = new Date()) {
+  const h = d.getHours();
+  if (h >= 5 && h < 12) return 'สวัสดีตอนเช้า';
+  if (h >= 12 && h < 17) return 'สวัสดีตอนบ่าย';
+  if (h >= 17 && h < 21) return 'สวัสดีตอนเย็น';
+  return 'สวัสดีตอนค่ำ';
+}
+function updateGreeting() {
+  const el = $('#ov-greet');
+  if (!el) return;
+  const g = greetingText();
+  if (el.textContent !== g) el.textContent = g;
+  el.setAttribute('aria-label', `ภาพรวม — ${g}`);
+}
+// เปิดแอปค้างไว้ข้ามช่วงเวลา (เช่นจากบ่ายเป็นเย็น) คำทักทายต้องเปลี่ยนตาม
+setInterval(updateGreeting, 5 * 60 * 1000);
+
 function renderEmptyState() {
   Object.keys(charts).forEach(destroyChart);
   const msg = state.meta.runAs
@@ -3775,7 +5014,8 @@ function renderOverview() {
   if (!a) return;
   const p = palette();
 
-  $('#ov-desc').textContent = `${a.label} (${a.agg.days} วัน) เทียบกับ ${b ? b.label : '—'}${b ? ` (${b.agg.days} วัน) · ${compareKind(a, b)}` : ''}`;
+  $('#ov-desc').textContent = `ภาพรวม ${a.label} (${a.agg.days} วัน) เทียบกับ ${b ? b.label : '—'}${b ? ` (${b.agg.days} วัน) · ${compareKind(a, b)}` : ''}`;
+  updateGreeting();
 
   // --- การ์ดตัวเลขหลัก ---
   $('#kpi-grid').innerHTML = METRICS.map(m => {
@@ -3921,13 +5161,25 @@ function renderHourly() {
   $('#hr-veh-note').textContent  = `${suffix} · ตารางยานพาหนะบันทึก 01.00–24.00 น.`;
 
   destroyChart('hrCust');
+  /* แท่งสีฟ้าอ่อนทั้งหมด ยกเว้น "ชั่วโมงเร่งด่วน" ที่เป็นสีฟ้าเข้มเต็ม (แบบกราฟในวิดีโออ้างอิง)
+     สายตาจึงไปหยุดที่ชั่วโมงที่สำคัญที่สุดทันที โดยไม่ต้องอ่านตัวเลข
+     ถ้าทั้งวันเป็นศูนย์ ไม่ไฮไลต์แท่งใดเลย (ไม่ใช่ไฮไลต์แท่งแรกแบบผิด ๆ) */
+  const cinH = pick(a, 'cIn');
+  const cinMax = Math.max(0, ...cinH.map(v => num(v)));
+  const peakI = cinMax > 0 ? cinH.findIndex(v => num(v) === cinMax) : -1;
+  const alpha = (hex, aa) => /^#[0-9a-f]{6}$/i.test(String(hex).trim()) ? String(hex).trim() + aa : hex;
   mkChart('hrCust', '#ch-hr-cust', {
     type: 'bar',
     data: {
       labels: HOURS_CUST.map(hLabel),
       datasets: [
-        { label: 'ลูกค้าเข้า', data: pick(a, 'cIn'), backgroundColor: vGrad(p.accent, p.mint), borderRadius: 6, maxBarThickness: 28, borderSkipped: false },
-        { label: 'ลูกค้าออก', data: pick(a, 'cOut'), backgroundColor: vGrad(p.violet, p.rose, 'cc', '44'), borderRadius: 6, maxBarThickness: 28, borderSkipped: false },
+        { label: 'ลูกค้าเข้า', data: cinH,
+          backgroundColor: (ctx) => ctx.dataIndex === peakI ? p.accent : alpha(p.accent, '66'),
+          hoverBackgroundColor: p.accent,
+          borderRadius: 8, maxBarThickness: 28, borderSkipped: false },
+        { label: 'ลูกค้าออก', data: pick(a, 'cOut'),
+          backgroundColor: alpha(p.violet, '40'), hoverBackgroundColor: alpha(p.violet, 'aa'),
+          borderRadius: 8, maxBarThickness: 28, borderSkipped: false },
       ],
     },
     options: baseChartOpts(p),
@@ -4514,9 +5766,14 @@ function buildRecommendations(a, b) {
     R.push(`ใช้อัตราผู้ใช้บริการต่อรถยนต์ ${ppc.toFixed(2)} คนต่อคัน เป็นฐานประเมินความต้องการที่จอดรถ ` +
            `และวางแผนร่วมกับการส่งเสริมการเดินทางด้วยระบบขนส่งสาธารณะ`);
   }
-  if (ag.emptyDayCount > 0) {
-    R.push(`ติดตามการบันทึกข้อมูลให้ครบถ้วน เนื่องจากงวดนี้มีวันที่ยังไม่มีข้อมูล ${ag.emptyDayCount} วัน ` +
-           `ซึ่งทำให้ยอดรวมของงวดต่ำกว่าความเป็นจริง`);
+  const gaps = (coverageOf(a) || { gaps: [] }).gaps;
+  if (a.synthetic && (a.missingFiles || []).length) {
+    /* วันที่ขาดเพราะ "ระบบอ่านไฟล์ไม่สำเร็จ" ไม่ใช่เพราะไม่ได้บันทึก — ข้อเสนอแนะต้องชี้ไปที่ไฟล์ ไม่ใช่ผู้บันทึก */
+    R.push(`ตรวจสอบไฟล์ข้อมูลของ ${a.missingFiles.join(', ')} ซึ่งระบบอ่านไม่สำเร็จ แล้วออกรายงานฉบับนี้ใหม่ ` +
+           `เนื่องจากยอดรวมของช่วงยังไม่รวมเดือนดังกล่าว`);
+  } else if (gaps.length > 0) {
+    R.push(`ติดตามการบันทึกข้อมูลให้ครบถ้วน เนื่องจากงวดนี้ขาดข้อมูล ${gaps.length} วัน ` +
+           `(${gaps.slice(0, 3).map(o => dateTH(o, false)).join(', ')}${gaps.length > 3 ? ' …' : ''}) ซึ่งทำให้ยอดรวมของงวดต่ำกว่าความเป็นจริง`);
   } else {
     R.push(`คงรูปแบบการบันทึกข้อมูลรายวันไว้ตามเดิม และจัดเก็บรายงานงวดนี้เป็นฐานเปรียบเทียบของงวดถัดไป`);
   }
@@ -4559,6 +5816,36 @@ function buildInsights(a, b) {
   return out;
 }
 
+
+/* =====================================================================
+   ควบคุมฉากหลังเคลื่อนไหว
+   ---------------------------------------------------------------------
+   - แท็บถูกซ่อน → หยุดทุกแอนิเมชัน (.bg-paused) กลับมาเปิดก็เล่นต่อ
+   - โหมด "อัตโนมัติ" เลือกประหยัดให้เองเมื่อเครื่องมีแกน CPU ≤ 4 หรือหน่วยความจำ ≤ 4GB
+     หรือผู้ใช้เปิดโหมดประหยัดข้อมูลไว้ — เพราะแผงกระจกเบลอฉากหลังที่ขยับทุกเฟรม
+     เป็นงานหนักที่สุดของหน้านี้สำหรับการ์ดจอในตัวรุ่นเก่า
+   - "ปิด" = ใช้กฎเดียวกับ prefers-reduced-motion (มีสีครบแต่ภาพนิ่ง)
+   ===================================================================== */
+const BGFX_KEY = 'sbk50.bgfx';
+function bgfxMode() { try { return localStorage.getItem(BGFX_KEY) || 'auto'; } catch { return 'auto'; } }
+function isLowPower() {
+  const n = navigator.hardwareConcurrency || 8;
+  const mem = navigator.deviceMemory || 8;
+  const save = !!(navigator.connection && navigator.connection.saveData);
+  return n <= 4 || mem <= 4 || save;
+}
+function applyBgfx(mode = bgfxMode()) {
+  const root = document.documentElement;
+  const lite = mode === 'lite' || (mode === 'auto' && isLowPower());
+  root.classList.toggle('bg-lite', lite);
+  root.classList.toggle('bg-off', mode === 'off');
+  root.dataset.bgfx = mode === 'auto' ? (lite ? 'auto-lite' : 'auto-full') : mode;
+}
+document.addEventListener('visibilitychange', () => {
+  document.documentElement.classList.toggle('bg-paused', document.hidden);
+});
+applyBgfx();
+
 /* ========================= หน้ารายงาน + การส่งออก ========================= */
 
 /* =====================================================================
@@ -4580,7 +5867,7 @@ function RA() {
 }
 /** ช่วงฐานของรายงาน — ไม่มีข้อมูลถือว่าไม่มีการเปรียบเทียบ ดีกว่าเทียบกับศูนย์แล้วได้ −100% */
 function RB() {
-  if (state.rp.scope === 'month') return B();
+  if (state.rp.scope === 'month') { const b = B(); return b && b.agg.hasData ? likeForLikeBase(A(), b) : null; }
   const b = state.rp.b;
   return (b && b.agg && b.agg.hasData) ? b : null;
 }
@@ -4660,6 +5947,9 @@ async function setReportScope(scope, anchor) {
   rp.scope = scope;
   try { localStorage.setItem('sbk50.rpScope', scope); } catch {}
   if (anchor) {
+    /* ทำวันที่ให้เป็นวันจริงในปฏิทินก่อน (เช่น 29 ก.พ. ในปีที่ไม่ใช่อธิกสุรทิน → 1 มี.ค.)
+       ไม่งั้นป้ายรายงานจะขึ้นวันที่ที่ไม่มีอยู่จริง และหาข้อมูลไม่เจอ */
+    anchor = fromJs(toJs(anchor));
     // ไม่ให้เลือกเกินวันล่าสุดที่มีข้อมูล หรือก่อนไฟล์แรก
     const bd = rpDateBounds();
     if (bd && bd.max && ymdKey(anchor) > ymdKey(bd.max)) anchor = bd.max;
@@ -4753,7 +6043,25 @@ function renderReport() {
   const analysis = buildReportAnalysis(a, b);
   const recs = buildRecommendations(a, b);
   const issues = (typeof integrityIssues === 'function' ? integrityIssues(a) : []);
+  const issuesB = b ? integrityIssues(b).filter(x => !/^ขาดข้อมูล/.test(x) || !b.likeForLike) : [];
   const now = new Date();
+  /* วันที่แบบเอกสารราชการ "21 พฤศจิกายน 2569" — แบบ 21/11/2569 อ่านสลับวัน/เดือนได้ */
+  const thLong = (d) => `${d.getDate()} ${TH_MONTHS_FULL[d.getMonth()]} ${d.getFullYear() + 543}`;
+  const covA = coverageOf(a) || { gaps: [], partial: false };
+  const dataStatus = covA.known && covA.partial && covA.last
+    ? `ข้อมูลเบื้องต้น ถึง ${dateTH(covA.last, false)}` : 'ครบงวด';
+  /* ข้อมูลแหล่งที่มาของแต่ละช่วง — ไฟล์ต้นทาง, เวลาแก้ไขล่าสุด, ความครบถ้วน */
+  const srcInfo = (p) => {
+    if (!p) return null;
+    const cov = coverageOf(p) || { gaps: [], withData: p.agg.days };
+    const files = p.synthetic ? (p.sources || []).map(fileById).filter(Boolean) : [p];
+    const upd = Math.max(0, ...files.map(f => Number(f.updated) || 0));
+    const span = cov.known && cov.last ? `${dateTH(cov.from, cov.from.y !== cov.last.y)} – ${dateTH(cov.last)}` : '—';
+    const pctFull = cov.known && cov.span ? Math.round(cov.withData / cov.span * 1000) / 10 : null;
+    return { cov, files, upd, span, pctFull };
+  };
+  const sA = srcInfo(a), sB = srcInfo(b);
+  const fmtTs = (ms) => ms ? new Date(ms).toLocaleString('th-TH', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' น.' : '—';
   const docNo = reportDocNo(a);
   const scopeTitle = RP_SCOPES[a.synthetic ? a.scope : 'month'].title;
 
@@ -4827,10 +6135,10 @@ function renderReport() {
         <!-- 5 แถว (เพิ่มแถวประเภทรายงาน) — ระยะบรรทัด 1.6 ให้ความสูงหัวกระดาษเท่าเดิม -->
         <table style="font-size:10px;color:var(--text-dim);line-height:1.6;text-align:right;border-collapse:collapse">
           <tr><td style="padding:0 0 0 12px">เลขที่เอกสาร</td><td style="padding:0 0 0 12px;color:var(--text);font-weight:600">${docNo}</td></tr>
-          <tr><td style="padding:0 0 0 12px">วันที่ออกรายงาน</td><td style="padding:0 0 0 12px;color:var(--text);font-weight:600">${now.toLocaleDateString('th-TH')}</td></tr>
+          <tr><td style="padding:0 0 0 12px">วันที่ออกรายงาน</td><td style="padding:0 0 0 12px;color:var(--text);font-weight:600">${thLong(now)}</td></tr>
           <tr><td style="padding:0 0 0 12px">ประเภทรายงาน</td><td style="padding:0 0 0 12px;color:var(--text);font-weight:600">${RP_SCOPES[a.synthetic ? a.scope : 'month'].label}</td></tr>
-          <tr><td style="padding:0 0 0 12px">จำนวนวันที่มีข้อมูล</td><td style="padding:0 0 0 12px;color:var(--text);font-weight:600">${
-            a.synthetic && a.scope !== 'year' && a.agg.days < a.expectedDays ? `${a.agg.days} จาก ${a.expectedDays} วัน` : `${a.agg.days} วัน`}</td></tr>
+          <tr><td style="padding:0 0 0 12px">สถานะข้อมูล</td><td style="padding:0 0 0 12px;color:${covA.partial ? 'var(--m-amber-i, #92400E)' : 'var(--text)'};font-weight:600">${
+            a.synthetic && a.scope !== 'year' && a.agg.days < a.expectedDays ? `${a.agg.days} จาก ${a.expectedDays} วัน` : `${a.agg.days} วัน`} · ${dataStatus}</td></tr>
           <tr><td style="padding:0 0 0 12px">ประเภทการเปรียบเทียบ</td><td style="padding:0 0 0 12px;color:var(--text);font-weight:600">${b ? compareKind(a, b) : '—'}</td></tr>
         </table>
       </div>
@@ -4874,7 +6182,7 @@ function renderReport() {
           <div style="font-size:9.5px;color:var(--text-faint);margin-top:6px;line-height:1.55">
             หมายเหตุ: ร้อยละการเปลี่ยนแปลงคำนวณจาก “ค่าเฉลี่ยต่อวัน” ไม่ใช่ยอดรวม เพราะสองงวดอาจมีจำนวนวันไม่เท่ากัน
             · ค่าเฉลี่ยต่อวันหารด้วยจำนวนวันที่มีข้อมูลจริง (${a.agg.days} วัน) ไม่ใช่จำนวนวันตามปฏิทิน${
-              a.agg.emptyDayCount ? ` · ไม่นับรวมวันที่ยังไม่บันทึกข้อมูล ${a.agg.emptyDayCount} วัน` : ''}
+              b && b.likeForLike ? ` · งวดนี้ยังไม่ปิด ช่วงฐานจึงตัดให้เหลือวันที่ 1–${b.to.d} เท่ากัน (ยอดเต็มเดือนของฐาน ${fmt(b.fullBase.agg.total.cIn)} คน)` : ''}
           </div>
         </div>
         <div>
@@ -5008,10 +6316,42 @@ function renderReport() {
               <td style="padding:6px 0;color:var(--text-dim)">วันหยุด (${a.agg.wk.holiday.n} วัน)</td>
               <td class="num" style="padding:6px 0;text-align:right;font-weight:700">${fmt(Math.round(a.agg.wk.holiday.avg.cIn))} คน/วัน</td></tr>
           </table>` : ''}
-          ${issues.length ? `<div style="margin-top:10px;padding:9px 11px;border-radius:8px;
-               background:var(--amber-a07);border-left:3px solid var(--m-amber-c);font-size:10px;line-height:1.6">
-            <b>ข้อสังเกตด้านคุณภาพข้อมูล</b><br>${issues.slice(0, 3).map(x => '• ' + x).join('<br>')}
-          </div>` : ''}
+
+          <!-- ---------- แหล่งข้อมูลและความครบถ้วน (ตรวจย้อนกลับได้ถึงไฟล์ต้นทาง) ---------- -->
+          <div style="margin-top:16px">${sec('แหล่งข้อมูลและความครบถ้วน')}</div>
+          <table style="width:100%;font-size:10px;border-collapse:collapse">
+            <tr style="color:var(--text-faint);border-bottom:1px solid var(--line)">
+              <td style="padding:4px 0"></td><td style="padding:4px 0;text-align:right;font-weight:600">ช่วงรายงาน</td>
+              <td style="padding:4px 0 4px 10px;text-align:right;font-weight:600">ช่วงฐาน</td></tr>
+            ${[
+              ['ช่วงวันที่มีข้อมูล', sA.span, sB ? sB.span : '—'],
+              ['วันที่มีข้อมูล', `${sA.cov.withData} วัน${sA.cov.gaps.length ? ` (ขาด ${sA.cov.gaps.length})` : ''}`,
+                sB ? `${sB.cov.withData} วัน${sB.cov.gaps.length ? ` (ขาด ${sB.cov.gaps.length})` : ''}` : '—'],
+              ['ความครบถ้วน', sA.pctFull == null ? '—' : sA.pctFull.toFixed(1) + '%', sB && sB.pctFull != null ? sB.pctFull.toFixed(1) + '%' : '—'],
+              ['ไฟล์ต้นทาง', `${sA.files.length} ไฟล์`, sB ? `${sB.files.length} ไฟล์` : '—'],
+              ['แก้ไขไฟล์ล่าสุด', fmtTs(sA.upd), sB ? fmtTs(sB.upd) : '—'],
+            ].map(([l, x, y]) => `<tr style="border-bottom:1px solid var(--line-soft)">
+              <td style="padding:5px 0;color:var(--text-dim)">${l}</td>
+              <td class="num" style="padding:5px 0;text-align:right;white-space:nowrap">${x}</td>
+              <td class="num" style="padding:5px 0 5px 10px;text-align:right;white-space:nowrap;color:var(--text-dim)">${y}</td></tr>`).join('')}
+          </table>
+          <div style="font-size:9.5px;color:var(--text-faint);margin-top:5px;line-height:1.55">
+            ความครบถ้วน = วันที่มีข้อมูล ÷ จำนวนวันตั้งแต่ต้นงวดถึงวันล่าสุดที่มีข้อมูล ·
+            ดึงข้อมูลเมื่อ ${fmtTs(state.lastSync || Date.now())} · สคริปต์ v${state.meta.version || '—'}
+          </div>
+
+          <!-- ---------- ผลการตรวจสอบคุณภาพข้อมูล (แสดงเสมอ — "ไม่พบปัญหา" ก็เป็นข้อมูลที่ผู้อ่านต้องรู้) ---------- -->
+          ${(() => {
+            const all = issues.map(x => x).concat(issuesB.map(x => 'ช่วงฐาน: ' + x));
+            return all.length
+              ? `<div style="margin-top:12px;padding:9px 11px;border-radius:8px;background:var(--amber-a07);
+                   border-left:3px solid var(--m-amber-c);font-size:10px;line-height:1.6">
+                   <b>ข้อสังเกตด้านคุณภาพข้อมูล (${all.length} รายการ)</b><br>${all.slice(0, 4).map(x => '• ' + x).join('<br>')}${all.length > 4 ? '<br>• …' : ''}</div>`
+              : `<div style="margin-top:12px;padding:9px 11px;border-radius:8px;background:rgba(16,185,129,.08);
+                   border-left:3px solid var(--mint);font-size:10px;line-height:1.6">
+                   <b>ผลการตรวจสอบคุณภาพข้อมูล: ผ่าน</b><br>ยอดรวมรายประตูและรายชั่วโมงสอดคล้องกับยอดสรุป ·
+                   ไม่มีวันที่ขาดหาย · ไม่พบค่าติดลบหรือวันที่ผิดปฏิทิน</div>`;
+          })()}
         </div>
       </div>
 
@@ -5691,6 +7031,7 @@ function openSettings() {
   $('#in-folders').value = getFolders();
   $('#in-script').value = getScriptUrl();
   $('#in-autosync').checked = store(LS.autosync) !== '0';
+  $('#in-bgfx').value = bgfxMode();
   updateConnSummary();
   $('#modal-settings').classList.add('on');
 }
@@ -5698,7 +7039,17 @@ function closeSettings() { $('#modal-settings').classList.remove('on'); }
 
 function bindEvents() {
   $('#btn-theme').addEventListener('click', toggleTheme);
-  $('#rail-toggle').addEventListener('click', () => $('#rail').classList.toggle('open'));
+  /* จอกว้าง (≥1280px) เมนูขยายเป็นค่าเริ่มต้น ปุ่มนี้จึงสลับเป็น "ย่อ" (.closed)
+     จอแคบกว่านั้นเมนูย่อเป็นค่าเริ่มต้น ปุ่มนี้สลับเป็น "ขยาย" (.open) แบบเดิม */
+  $('#rail-toggle').addEventListener('click', () => {
+    const r = $('#rail');
+    if (window.matchMedia('(min-width: 1280px)').matches) r.classList.toggle('closed');
+    else r.classList.toggle('open');
+    // กราฟต้องปรับขนาดตามพื้นที่ที่เปลี่ยน หลังแอนิเมชันความกว้างของเมนูจบ
+    setTimeout(() => Object.values(charts).forEach(c => { try { c.resize(); } catch {} }), 230);
+  });
+  $('#ov-sync')?.addEventListener('click', () => loadFromDrive({ force: true }));
+  $('#ov-export')?.addEventListener('click', () => switchView('report'));
   $$('.nav-item[data-view]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
   $('#btn-settings').addEventListener('click', openSettings);
   $('#conn-pill').addEventListener('click', openSettings);
@@ -5722,6 +7073,14 @@ function bindEvents() {
 
   document.addEventListener('click', e => {
     if (e.target.closest('#btn-csv')) exportCSV();
+  });
+
+  // เปลี่ยนเอฟเฟคพื้นหลังมีผลทันที ไม่ต้องกดบันทึก — เห็นผลก่อนตัดสินใจได้
+  $('#in-bgfx').addEventListener('change', (e) => {
+    try { localStorage.setItem(BGFX_KEY, e.target.value); } catch {}
+    applyBgfx(e.target.value);
+    const label = { auto: 'อัตโนมัติ', full: 'เต็ม', lite: 'ประหยัด', off: 'ปิดการเคลื่อนไหว' }[e.target.value];
+    toast(`เอฟเฟคพื้นหลัง: ${label}`, 'ok', 2500);
   });
 
   $('#btn-connect').addEventListener('click', async () => {
@@ -5860,6 +7219,9 @@ function reportFatal(where, err) {
 window.addEventListener('error', e => {
   // ไม่สนใจ error ของการโหลด <script>/<img> ที่ JSONP จัดการเองอยู่แล้ว
   if (e && e.target && e.target !== window && e.target.tagName) return;
+  /* สคริปต์ JSONP ที่ได้หน้า HTML กลับมา (เช่นหน้าล็อกอิน Google) จะขึ้น SyntaxError ระดับหน้า
+     jsonp() รายงานสาเหตุที่อ่านเข้าใจได้ให้แล้ว ไม่ต้องเด้งข้อความ "Unexpected token '<'" ซ้ำ */
+  if (e && e.filename && /[?&]callback=__sbk/.test(e.filename)) return;
   reportFatal('ระบบ', e.error || e.message || 'ไม่ทราบสาเหตุ');
 });
 window.addEventListener('unhandledrejection', e => reportFatal('งานเบื้องหลัง', e.reason || 'ไม่ทราบสาเหตุ'));
